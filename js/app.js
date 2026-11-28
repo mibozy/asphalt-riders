@@ -108,11 +108,11 @@ async function mesajCoz(r) {
   const sf = r.sifreli || {};
   const c = r.silindi ? null : sf.v === 0 ? { icerik: sf.d || {}, anahtar: null } : await (S.anahtarHazir || Promise.resolve()).then(() => Sifre.coz(sf, S.user.id)).catch(() => null);
   const m = { id:r.id, chat:r.chat_id, from:r.gonderen, ts:ms(r.created_at), reply:r.yanit, guncel:r.updated_at, bahs:r.bahsedilen || [],
-    duzenlendi:!!r.duzenlendi, silinme: r.silinme ? ms(r.silinme) : 0, herkes: !!r.herkes };
+    duzenlendi:!!r.duzenlendi, medyaSilindi:!!r.medya_silindi, silinme: r.silinme ? ms(r.silinme) : 0, herkes: !!r.herkes };
   if (r.silindi) return { ...m, silindi:true, bahs:[] };
   if (!c) return { ...m, okunamaz:true };
   Object.assign(m, c.icerik); m._anahtar = c.anahtar;
-  if (m.medya && !m.tek) medyaHazirla(m);
+  if (m.medya && !m.tek && !m.medyaSilindi) medyaHazirla(m);
   return m;
 }
 const medyaCache = new Map();
@@ -489,9 +489,10 @@ function balon(m, c) {
   else ic = `
    ${r?`<div class="quote"><b>${r.from===me?"Sen":esc(uye(r.from).ad)}</b>${onizle(r)}</div>`:""}
    ${m.hikayeYaniti?`<div class="quote"><b>Hikayeye yanıt</b></div>`:""}
+   ${m.medyaSilindi&&!m.tek?`<div class="meta">${m.tur==="ses"?"🎤 Sesli mesaj":"📷 Fotoğraf"} · yer açmak için sunucudan silindi</div>`:""}
    ${m.tur==="foto"&&m.tek?tekBalon(m, mine, c):""}
-   ${m.tur==="foto"&&!m.tek?(m.url?`<img class="mimg" src="${m.url}" alt="Fotoğraf" data-buyut="${m.id}">`:`<div class="meta">${m.medyaHata?"Fotoğraf açılamadı":"📷 Fotoğraf yükleniyor..."}</div>`):""}
-   ${m.tur==="ses"?`<div class="voice"><button class="play" data-play="${m.id}" aria-label="Oynat" ${m.url?"":"disabled"}>▶</button><div class="wave"><i style="animation-duration:${m.sn||1}s"></i></div><span class="meta">${sure(m.sn||0)}</span></div>`:""}
+   ${m.tur==="foto"&&!m.tek&&!m.medyaSilindi?(m.url?`<img class="mimg" src="${m.url}" alt="Fotoğraf" data-buyut="${m.id}">`:`<div class="meta">${m.medyaHata?"Fotoğraf açılamadı":"📷 Fotoğraf yükleniyor..."}</div>`):""}
+   ${m.tur==="ses"&&!m.medyaSilindi?`<div class="voice"><button class="play" data-play="${m.id}" aria-label="Oynat" ${m.url?"":"disabled"}>▶</button><div class="wave"><i style="animation-duration:${m.sn||1}s"></i></div><span class="meta">${sure(m.sn||0)}</span></div>`:""}
    ${k?(konumBitti(m)?`<div class="loc"><div class="map">📍</div><div><b>${k.dk?"Canlı konum":"Konum"}</b><div class="meta">Süresi doldu, konum gizlendi</div></div></div>`
      :`<div class="loc"><div class="map ${k.dk?"live":""}">📍</div><div><b>${k.dk?"🔴 Canlı konum":"Konum"}</b>
      <div class="meta">${k.bitis?kalanYazi(k.bitis)+(k.dk?" · "+saat(m.guncel)+" güncellendi":""):"Süresiz"}</div>

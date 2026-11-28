@@ -1,9 +1,10 @@
 // ASPHALT RIDERS · Sunucu fonksiyonu (Supabase Edge Function: "asphalt")
-// İşlemler: bildir (push + e-posta), sifre (şifre sıfırlama linki), toplu (kurucu toplu e-posta), temizle (24 saatlik hikayeleri + tek seferlik fotoğrafları sil), tekac (tek seferlik fotoğrafı bir kez aç)
+// İşlemler: bildir (push + e-posta), sifre (şifre sıfırlama linki), toplu (kurucu toplu e-posta), temizle (24 saatlik hikayeleri + tek seferlik fotoğrafları sil), tekac (tek seferlik fotoğrafı bir kez aç), hatirlat (etkinlik hatırlatma), yedek (aylık yedek e-postası)
 // Gizli anahtarlar Supabase → Edge Functions → Secrets bölümünde: VAPID_PRIVATE, BREVO_KEY
 // Made By : İbrahim Boz
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import webpush from "npm:web-push@3.6.7";
+import { zipSync, strToU8 } from "npm:fflate@0.8.2";
 
 const SITE = "https://mibozy.github.io/asphalt-riders/";
 const GONDEREN = { name: "ASPHALT RIDERS", email: "mibozy2002@gmail.com" };
@@ -143,6 +144,87 @@ async function temizle() {
   return { silinen };
 }
 
+/* ===== Etkinlik hatırlatma: 3 gün, 1 gün, 2 saat önce (gelmiyorum diyenlere gitmez) ===== */
+const ESIKLER: [string, number][] = [["3g", 72 * 36e5], ["1g", 24 * 36e5], ["2s", 2 * 36e5]];
+function kalanYazi(ms: number) {
+  if (ms > 36 * 36e5) return Math.round(ms / 864e5) + " gün sonra";
+  if (ms > 5 * 36e5) return "Yarın";
+  return Math.max(1, Math.round(ms / 36e5)) + " saat sonra";
+}
+async function hatirlat() {
+  const bugun = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
+  const { data: l } = await sb.from("etkinlikler").select("*").gte("tarih", bugun);
+  let gonderilen = 0;
+  for (const e of l || []) {
+    const bas = new Date(`${e.tarih}T${(e.saat || "10:00").slice(0, 5)}:00+03:00`).getTime(), kalan = bas - Date.now();
+    if (!(kalan > 0)) continue;
+    const olusma = new Date(e.created_at).getTime();
+    // Şu an hangi eşiğin içindeyiz? (en küçük uygun eşik). Etkinlik o eşikten sonra açıldıysa hatırlatma yok.
+    const es = [...ESIKLER].reverse().find(([, sn]) => kalan <= sn);
+    if (!es || olusma > bas - es[1]) continue;
+    if (!(await ilkKez("hatirlat:" + e.id + ":" + es[0]))) continue;
+    const { data: hayir } = await sb.from("katilim").select("uid").eq("etkinlik_id", e.id).eq("durum", "hayir");
+    const red = new Set((hayir || []).map(x => x.uid));
+    const uids = (await onayliUyeler()).map(u => u.id).filter(u => !red.has(u));
+    const saat = (e.saat || "").slice(0, 5);
+    gonderilen += await pushGonder(uids, { baslik: "⏰ " + kalanYazi(kalan) + ": " + e.baslik, govde: `${saat} · 📍 ${e.yer}${es[0] === "2s" ? " · Hazır ol, yola çıkma zamanı! 🏍️" : " · Katılımını işaretlemeyi unutma."}`, tag: "hatirlat-" + e.id });
+  }
+  return gonderilen;
+}
+
+/* ===== Aylık yedek: tüm tablolar zip olarak kurucunun e-postasına ===== */
+async function hepsi(tablo: string) {
+  const sonuc: unknown[] = [];
+  for (let i = 0; ; i += 1000) {
+    const { data, error } = await sb.from(tablo).select("*").range(i, i + 999);
+    if (error) throw new Error(tablo + ": " + error.message);
+    sonuc.push(...(data || [])); if (!data || data.length < 1000) break;
+  }
+  return sonuc;
+}
+async function yedek() {
+  const ay = new Date().toISOString().slice(0, 7);
+  const { error: tekrar } = await sb.from("sistem_log").insert({ anahtar: "yedek:" + ay });
+  if (tekrar) return { atlandi: "Bu ayın yedeği zaten alındı" };
+  const tablolar = ["profiles", "iletisim", "chats", "chat_uyeler", "mesajlar", "tepkiler", "duyurular", "etkinlikler", "katilim", "anketler", "oylar", "aidat_ayar", "aidat_odeme", "sessiz", "gizlenen", "tek_goren"];
+  const dosyalar: Record<string, Uint8Array> = {}; const sayilar: Record<string, number> = {};
+  for (const t of tablolar) { const v = await hepsi(t); sayilar[t] = v.length; dosyalar[t + ".json"] = strToU8(JSON.stringify(v)); }
+  dosyalar["BENI-OKU.txt"] = strToU8(`ASPHALT RIDERS yedeği · ${new Date().toISOString()}\nHer tablo ayrı JSON dosyasında. Fotoğraf ve ses dosyaları bu yedekte yok (çok yer kaplar).\nMade By : İbrahim Boz`);
+  const zip = zipSync(dosyalar, { level: 9 });
+  let b64 = ""; for (let i = 0; i < zip.length; i += 32768) b64 += String.fromCharCode(...zip.subarray(i, i + 32768)); b64 = btoa(b64);
+  const { data: k } = await sb.from("profiles").select("id").eq("rol", "kurucu").limit(1).maybeSingle();
+  const alici = k ? (await epostalar([k.id]))[0] : null;
+  if (!BREVO_KEY || !alici) { await sb.from("sistem_log").delete().eq("anahtar", "yedek:" + ay); return { hata: "E-posta yok" }; }
+  const ozetHtml = Object.entries(sayilar).map(([t, n]) => `${esc(t)}: ${n}`).join("<br>");
+  const r = await fetch("https://api.brevo.com/v3/smtp/email", {
+    method: "POST", headers: { "api-key": BREVO_KEY, "Content-Type": "application/json", accept: "application/json" },
+    body: JSON.stringify({ sender: GONDEREN, to: [{ email: alici }], subject: "💾 ASPHALT RIDERS aylık yedek · " + ay,
+      htmlContent: epostaHtml("Aylık yedek · " + ay, "Ekteki zip dosyasında grubun tüm verileri var. Bu e-postayı silme, güvenli bir yerde sakla.<br><br>" + ozetHtml),
+      attachment: [{ name: "asphalt-riders-yedek-" + ay + ".zip", content: b64 }] })
+  });
+  if (!r.ok) { console.error("Brevo yedek", r.status, await r.text()); await sb.from("sistem_log").delete().eq("anahtar", "yedek:" + ay); return { hata: "Gönderilemedi" }; }
+  return { gonderildi: alici, boyut: zip.length, sayilar };
+}
+
+/* ===== Depo bekçisi: ücretsiz 1 GB dolmasın. %85'i geçince en eski ses/fotoğraf/hikaye dosyalarından silerek %70'e indir ===== */
+const DEPO_LIMIT = 1024 ** 3, UST = 0.85 * DEPO_LIMIT, HEDEF = 0.70 * DEPO_LIMIT;
+async function depoBekcisi() {
+  const { data: d } = await sb.rpc("depo_boyut"); let toplam = Number(d || 0), silinen = 0;
+  if (toplam < UST) return { toplam, silinen };
+  while (toplam > HEDEF) {
+    const { data: l } = await sb.rpc("eski_medya", { adet: 200 });
+    if (!l || !l.length) break;
+    const kova: Record<string, string[]> = {};
+    for (const o of l) { (kova[o.kova] ||= []).push(o.yol); toplam -= Number(o.boyut || 0); silinen++; if (toplam <= HEDEF) break; }
+    for (const [k, yollar] of Object.entries(kova)) {
+      await sb.storage.from(k).remove(yollar);
+      await sb.rpc("medya_silindi_isaretle", { yollar });
+      if (k === "hikaye") await sb.from("hikayeler").delete().in("yol", yollar);
+    }
+  }
+  return { toplam, silinen };
+}
+
 // Tek seferlik fotoğraf: kişi başı bir kez, 60 saniyelik link. Gönderen dahil kimse ikinci kez açamaz.
 async function tekAc(req: Request, mesaj: number) {
   const jwt = (req.headers.get("Authorization") || "").replace("Bearer ", "");
@@ -187,7 +269,9 @@ Deno.serve(async req => {
     if (b.islem === "bildir") return cevap(await bildir(b.tablo, b.id));
     if (b.islem === "sifre") { await sifre(b.kimlik); return cevap({ tamam: true }); }
     if (b.islem === "toplu") return await toplu(req, b.konu, b.metin);
-    if (b.islem === "temizle") return cevap({ ...(await temizle()), tek: await tekTemizle() });
+    if (b.islem === "temizle") return cevap({ ...(await temizle()), tek: await tekTemizle(), depo: await depoBekcisi() });
+    if (b.islem === "hatirlat") return cevap({ gonderilen: await hatirlat() });
+    if (b.islem === "yedek") return cevap(await yedek());
     if (b.islem === "tekac") return await tekAc(req, +b.mesaj);
     if (b.islem === "durum") return cevap({ push: !!VAPID_PRIVATE, eposta: !!BREVO_KEY });
     return cevap({ hata: "Bilinmeyen işlem" }, 400);
