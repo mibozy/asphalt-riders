@@ -74,3 +74,22 @@ begin
   return new;
 end $$;
 create trigger herkes_kontrol before insert on mesajlar for each row execute function public.herkes_kontrol();
+
+-- v9: Ad soyadı sadece kurucu değiştirebilir (üye sadece kayıtta belirler)
+create or replace function public.profil_koru() returns trigger language plpgsql as $$
+begin
+  if current_user = 'authenticated' then
+    new.rol := old.rol; new.onay := old.onay; new.yetkiler := old.yetkiler;
+    new.susturuldu := old.susturuldu; new.username := old.username; new.id := old.id; new.ad := old.ad;
+  end if;
+  return new;
+end $$;
+create or replace function public.ad_degistir(uid uuid, yeni text) returns void language plpgsql security definer set search_path=public as $$
+begin
+  if public.benim_rol() <> 'kurucu' then raise exception 'Sadece kurucu'; end if;
+  yeni := regexp_replace(trim(coalesce(yeni, '')), '\s+', ' ', 'g');
+  if length(yeni) < 2 or length(yeni) > 40 then raise exception 'Ad 2-40 karakter olmalı'; end if;
+  update profiles set ad = yeni where id = uid;
+end $$;
+revoke all on function public.ad_degistir(uuid, text) from public, anon;
+grant execute on function public.ad_degistir(uuid, text) to authenticated;

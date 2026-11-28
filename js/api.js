@@ -69,6 +69,7 @@ const API = (() => {
     /* ---- Üyeler ---- */
     async profiller() { return ok(await sb.from("profiles").select("*").order("created_at")); },
     async profilim() { return ok(await sb.from("profiles").select("*").eq("id", benId).single()); },
+    async adDegistir(uid, ad) { ok(await sb.rpc("ad_degistir", { uid, yeni: ad })); },
     async profilGuncelle(p) { ok(await sb.from("profiles").update(p).eq("id", benId)); },
     async uyeOnayla(id) { ok(await sb.rpc("uye_onayla", { uid: id })); },
     async uyeReddet(id) { ok(await sb.rpc("uye_reddet", { uid: id })); },
@@ -183,9 +184,12 @@ const API = (() => {
       ch.subscribe();
       const y = sb.channel("yaziyor").on("broadcast", { event: "y" }, p => yaziyorGeldi(p.payload)).subscribe();
       const on = sb.channel("online", { config: { presence: { key: benId } } });
-      on.on("presence", { event: "sync" }, () => onlineGeldi(Object.keys(on.presenceState())))
-        .subscribe(st => { if (st === "SUBSCRIBED") on.track({ t: Date.now() }); });
-      return { yaziyor: (chatId) => y.send({ type: "broadcast", event: "y", payload: { chat: chatId, uid: benId } }) };
+      let bakilan = null, bagli = false;
+      on.on("presence", { event: "sync" }, () => { const st = on.presenceState();
+          onlineGeldi(Object.keys(st), Object.fromEntries(Object.entries(st).map(([k, v]) => [k, v.find(x => x.chat)?.chat || null]))); })
+        .subscribe(st => { if (st === "SUBSCRIBED") { bagli = true; on.track({ t: Date.now(), chat: bakilan }); } });
+      return { yaziyor: (chatId) => y.send({ type: "broadcast", event: "y", payload: { chat: chatId, uid: benId } }),
+        bak(chatId) { bakilan = chatId; if (bagli) on.track({ t: Date.now(), chat: chatId }); } };
     },
     tazele() { sb.realtime.connect(); }
   };
