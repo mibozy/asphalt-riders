@@ -34,3 +34,18 @@ create or replace function public.gonderebilir(c uuid) returns boolean language 
               else public.yetkili('sohbet') or (not ch.kapali and not public.ben_gizli()
                    and not coalesce((select susturuldu from profiles where id = auth.uid()), true)) end
   from chats ch where ch.id = c $$;
+
+-- Gizli üye kurucuyla özel sohbet başlatabilir (başka kimseyle değil)
+create or replace function public.dm_ac(diger uuid) returns uuid language plpgsql security definer set search_path=public as $$
+declare k text; c uuid;
+begin
+  if not public.onayli() or not exists(select 1 from profiles where id = diger and onay) then raise exception 'Yetki yok'; end if;
+  if public.benim_rol() <> 'kurucu' and not exists(select 1 from profiles where id = diger and rol = 'kurucu')
+     and (public.ben_gizli() or exists(select 1 from profiles where id = diger and gizli)) then
+    raise exception 'Özel mesaj başlatılamaz'; end if;
+  k := least(auth.uid()::text, diger::text) || ':' || greatest(auth.uid()::text, diger::text);
+  insert into chats(tip, dm_key) values ('dm', k) on conflict (dm_key) do nothing returning id into c;
+  if c is null then select id into c from chats where dm_key = k; end if;
+  insert into chat_uyeler(chat_id, uid) values (c, auth.uid()), (c, diger) on conflict do nothing;
+  return c;
+end $$;

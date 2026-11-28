@@ -331,7 +331,7 @@ function uyeDetayView() {
    <div class="card uyekart">${av(m.id, "dev")}<div class="ttl" style="font-size:20px">${esc(m.ad)}</div>
     <div class="meta" style="justify-content:center">${rolAd[m.rol]} · @${esc(m.username)}${S.online.includes(m.id)?' · <span class="onl">🟢 çevrimiçi</span>':""}</div>
     <div class="row" style="justify-content:center">${m.susturuldu?`<span class="chip warn">🔇 Susturuldu</span>`:""}${m.gizli&&S.user.rol==="kurucu"?`<span class="chip">🙈 Listeden gizli</span>`:""}</div>
-    ${m.id!==me&&!S.user.gizli?`<button class="btn pri" data-dm="${m.id}">💬 Mesaj gönder</button>`:""}</div>
+    ${m.id!==me&&(!S.user.gizli||m.rol==="kurucu")?`<button class="btn pri" data-dm="${m.id}">💬 Mesaj gönder</button>`:""}</div>
    <div class="card">${satir("🏍️", "Motosiklet", esc(m.motor||""))}${satir("🔢", "Plaka", m.plaka?`<span class="plate">${esc(m.plaka)}</span>`:"")}
     ${yonetici()?satir("📞", "Telefon", esc(m.tel||"")):""}${S.user.rol==="kurucu"?satir("✉️", "E-posta", S.epostalar?.[m.id]?esc(S.epostalar[m.id]):"<i>yok</i>"):""}</div>
    ${isl.length?`<div class="card"><b>Yönetim</b>${isl.join("")}
@@ -433,7 +433,7 @@ const benimChatler = () => S.chats.filter(c => c.uyeler.includes(S.user.id));
 const avHtml = (c, halka) => c.tip === "grup" ? `<span class="av"><img src="${LOGO}" alt=""></span>` : av(c.uyeler.find(x => x !== S.user.id) || S.user.id, "", halka);
 const aktifHikayeler = () => S.hikayeler.filter(h => now() - ms(h.ts) < 864e5);
 const msgBul = id => chatBul(S.chatOpen)?.mesajlar.find(m => m.id === id);
-const yazabilir = c => c.tip !== "grup" || yetki("sohbet") || (!c.kapali && !S.user.susturuldu && !S.user.gizli);
+const yazabilir = c => c.tip === "dm" ? (!S.user.gizli || c.uyeler.some(u => uye(u).rol === "kurucu")) : yetki("sohbet") || (!c.kapali && !S.user.susturuldu && !S.user.gizli);
 
 function metinHtml(t) {
   return esc(t).replace(/@([a-zA-Z0-9._]{3,20})/g, (h, u) => {
@@ -467,8 +467,8 @@ function sohbetView() {
    <button class="ekb" data-sec="hikaye:user"><span>🤳</span>Ön kamera</button>
    <button class="ekb" data-sec="hikaye:environment"><span>📷</span>Arka kamera</button></div>
    <div class="meta">24 saat sonra fotoğraf sunucudan tamamen silinir.</div></div>`:""}
-  <div class="row"><h2 class="grow">Sohbetler</h2>${S.user.gizli?"":`<button class="btn sm" data-yeni>${S.yeniSohbet?"Vazgeç":"+ Yeni sohbet"}</button>`}</div>
-  ${S.yeniSohbet?`<div class="card"><b>Kiminle sohbet edeceksin?</b>${uyeSirala(S.members.filter(m => m.onay && m.id !== me)).map(m => `<button class="ci" data-dm="${m.id}">${av(m.id)}<span class="mid"><span class="nm">${esc(m.ad)}</span><span class="pv"><span>${esc(m.motor)}</span></span></span></button>`).join("")}</div>`:""}
+  <div class="row"><h2 class="grow">Sohbetler</h2>${`<button class="btn sm" data-yeni>${S.yeniSohbet?"Vazgeç":"+ Yeni sohbet"}</button>`}</div>
+  ${S.yeniSohbet?`<div class="card"><b>Kiminle sohbet edeceksin?</b>${uyeSirala(S.members.filter(m => m.onay && m.id !== me && (!S.user.gizli || m.rol === "kurucu"))).map(m => `<button class="ci" data-dm="${m.id}">${av(m.id)}<span class="mid"><span class="nm">${esc(m.ad)}</span><span class="pv"><span>${esc(m.motor)}</span></span></span></button>`).join("")}</div>`:""}
   <div class="clist">${chats.map(c => { const son = gorunur(c).at(-1), n = okunmamis(c), yz = yaziyorKim(c);
     return `<button class="ci" data-chat="${c.id}" data-uzun="chat:${c.id}">${avHtml(c)}<span class="mid"><span class="nm">${c.tip==="grup"?"📌 ":""}${esc(chatAd(c))}${c.tip==="grup"&&c.kapali?" 🔒":""}${sessizMi(c.id)?" 🔕":""}<small>${son?saat(son.ts):""}</small></span>
     <span class="pv">${yz?`<span class="typing">yazıyor...</span>`:`<span>${son?onizle(son, c):"Henüz mesaj yok"}</span>`}${bahsVar(c)?`<span class="unr bahs">@</span>`:""}${n?`<span class="unr">${n}</span>`:""}</span></span></button>`; }).join("")}</div>
@@ -511,7 +511,7 @@ function chatView() {
   const alt = yz ? `<small class="typing">${c.tip==="grup"?esc(uye(yz).ad.split(" ")[0])+" ":""}yazıyor...</small>` : `<small>${c.tip==="grup"?`<span id="grupDurum">${grupDurumYazi(c)}</span>`:"@"+esc(uye(c.uyeler.find(x => x !== me)).username||"")}</small>`;
   const y = S.yanit && msgBul(S.yanit);
   let alt2;
-  if (!yazabilir(c)) alt2 = `${S.secili?eylemMenu(c):""}<div class="note" style="text-align:center">${c.kapali?"🔒 Grup şu an kapalı. Sadece yöneticiler mesaj gönderebilir.":S.user.gizli?"🙈 Gruba mesaj gönderemezsin. Mesajları okuyabilirsin.":"🔇 Grupta mesaj gönderme yetkin kapatıldı."}</div>`;
+  if (!yazabilir(c)) alt2 = `${S.secili?eylemMenu(c):""}<div class="note" style="text-align:center">${c.tip==="dm"?"🙈 Özelden sadece kurucuyla yazışabilirsin.":c.kapali?"🔒 Grup şu an kapalı. Sadece yöneticiler mesaj gönderebilir.":S.user.gizli?"🙈 Gruba mesaj gönderemezsin. Mesajları okuyabilirsin.":"🔇 Grupta mesaj gönderme yetkin kapatıldı."}</div>`;
   else alt2 = `
    ${S.secili?eylemMenu(c):""}
    ${S.duzenle?`<div class="quote row" style="margin:0;flex-wrap:nowrap"><span class="grow" style="min-width:0"><b>✏️ Mesajı düzenliyorsun</b>${onizle(msgBul(S.duzenle)||{})}</span><button class="icb" data-duzenlex aria-label="Düzenlemeyi iptal et">✕</button></div>`:""}
