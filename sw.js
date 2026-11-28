@@ -43,7 +43,7 @@ async function coz(p, uid) {
   } catch (_) { return null; }
 }
 function ozet(m) {
-  if (m.tur === "foto") return "📷 Fotoğraf";
+  if (m.tur === "foto") return m.tek ? "① Tek seferlik fotoğraf" : "📷 Fotoğraf";
   if (m.tur === "ses") return "🎤 Sesli mesaj";
   if (m.konum) return m.konum.dk ? "📍 Canlı konum paylaştı" : "📍 Konum paylaştı";
   return (m.hikayeYaniti ? "↩ Hikayene yanıt: " : "") + (m.text || "");

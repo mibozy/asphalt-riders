@@ -83,6 +83,7 @@ async function yukleHikayeler() {
   const eski = Object.fromEntries(S.hikayeler.map(h => [h.id, h.url]));
   S.hikayeler = (await API.hikayeler()).map(h => ({ id:h.id, uid:h.uid, yol:h.yol, ts:h.created_at, goren:h.hikaye_goren.map(g => g.uid), url: eski[h.id] }));
 }
+async function yukleTekGoren() { S.tekGoren = {}; (await API.tekGorenler()).forEach(t => (S.tekGoren[t.mesaj_id] ||= []).push(t.uid)); }
 async function yukleTepkiler() { S.tepki = {}; (await API.tepkiler()).forEach(t => (S.tepki[t.mesaj_id] ||= {})[t.uid] = t.emoji); }
 async function yukleSohbetler() {
   const eski = Object.fromEntries(S.chats.map(c => [c.id, c]));
@@ -96,7 +97,7 @@ async function yukleSonMesajlar() {
   S.chats.forEach(c => c.mesajlar.sort((a, b) => a.id - b.id));
 }
 async function hepsiniYukle() {
-  await Promise.allSettled([yukleUyeler(), yukleSonMesajlarHam(),API.sessizler().then(l => S.sessiz = Object.fromEntries(l.map(x => [x.chat_id, x.bitis ? ms(x.bitis) : Infinity]))),yukleDuyurular(), yukleEtkinlikler(), yukleAnketler(), yukleAidat(), yukleHikayeler(), yukleTepkiler(), yukleSohbetler(), API.epostam().then(e => S.epostam = e), API.gizlenenler().then(l => S.gizli = new Set(l)), yukleEpostalar()]).then(r => r.forEach(x => x.status === "rejected" && console.warn(x.reason)));
+  await Promise.allSettled([yukleUyeler(), yukleSonMesajlarHam(),API.sessizler().then(l => S.sessiz = Object.fromEntries(l.map(x => [x.chat_id, x.bitis ? ms(x.bitis) : Infinity]))),yukleDuyurular(), yukleEtkinlikler(), yukleAnketler(), yukleAidat(), yukleHikayeler(), yukleTepkiler(), yukleTekGoren(), yukleSohbetler(), API.epostam().then(e => S.epostam = e), API.gizlenenler().then(l => S.gizli = new Set(l)), yukleEpostalar()]).then(r => r.forEach(x => x.status === "rejected" && console.warn(x.reason)));
   await yukleSonMesajlar().catch(e => console.warn(e));
 }
 let sonHam = null;
@@ -111,7 +112,7 @@ async function mesajCoz(r) {
   if (r.silindi) return { ...m, silindi:true, bahs:[] };
   if (!c) return { ...m, okunamaz:true };
   Object.assign(m, c.icerik); m._anahtar = c.anahtar;
-  if (m.medya) medyaHazirla(m);
+  if (m.medya && !m.tek) medyaHazirla(m);
   return m;
 }
 const medyaCache = new Map();
@@ -337,7 +338,7 @@ function profilView() {
   return `<h2>Profilim</h2>
   <div class="card"><div class="mem">${av(m.id, "buyuk")}<div class="info"><div class="ttl">${esc(m.ad)}</div><div class="meta">${rolAd[m.rol]} · @${esc(m.username)}</div></div></div>
    <div class="row"><button class="btn sm" data-fotomenu>📷 ${m.foto?"Fotoğrafı değiştir":"Fotoğraf ekle"}</button>${m.foto?`<button class="btn sm" data-fotosil>Fotoğrafı sil</button>`:""}</div>
-   ${S.fotoMenu?`<div class="ekm" style="grid-template-columns:repeat(2,1fr)"><label class="ekb"><span>🖼️</span>Galeriden seç<input type="file" accept="image/*" class="fotoIn" hidden></label><label class="ekb"><span>🤳</span>Kamerayla çek<input type="file" accept="image/*" capture="user" class="fotoIn" hidden></label></div>`:""}</div>
+   ${S.fotoMenu?`<div class="ekm" style="grid-template-columns:repeat(2,1fr)"><button class="ekb" data-sec="profil:"><span>🖼️</span>Galeriden seç</button><button class="ekb" data-sec="profil:user"><span>🤳</span>Kamerayla çek</button></div>`:""}</div>
   <form class="card form" id="fProfil">
    <label>E-posta<input id="pe" type="email" autocapitalize="none" value="${esc(S.epostam)}" placeholder="ornek@gmail.com" required></label>
    ${S.epostam?"":`<div class="note">⚠️ E-posta ekle. Şifreni unutursan yenileme linki ve duyurular buraya gelir.</div>`}
@@ -382,7 +383,7 @@ function onizle(m, c) {
   if (m.okunamaz) return esc(on + "🔒 Eski şifreli mesaj");
   if (m.konum && konumBitti(m)) return esc(on + "📍 Konum süresi doldu");
   const t = (m.text || "").replace(/@([a-zA-Z0-9._]{3,20})/g, (h, u) => { const x = S.members.find(y => y.username === u.toLowerCase()); return x ? "@" + x.ad : h; });
-  const ic = m.tur === "foto" ? "📷 Fotoğraf" : m.tur === "ses" ? "🎤 Sesli mesaj (" + sure(m.sn || 0) + ")" : m.konum ? (m.konum.dk ? "📍 Canlı konum" : "📍 Konum") : m.hikayeYaniti ? "↩ Hikayeye yanıt: " + t : t;
+  const ic = m.tur === "foto" ? (m.tek ? "① Tek seferlik fotoğraf" : "📷 Fotoğraf") : m.tur === "ses" ? "🎤 Sesli mesaj (" + sure(m.sn || 0) + ")" : m.konum ? (m.konum.dk ? "📍 Canlı konum" : "📍 Konum") : m.hikayeYaniti ? "↩ Hikayeye yanıt: " + t : t;
   return esc(on + (ic || ""));
 }
 
@@ -397,9 +398,9 @@ function sohbetView() {
     ${hikayeSirasi().map(u => `<div class="st"><button class="ring ${yeni(u)?"new":"seen"}" data-hk="${u}" aria-label="${esc(uye(u).ad)} hikayesi">${av(u)}</button><small>${esc(uye(u).ad.split(" ")[0])}</small></div>`).join("")}
   </div>
   ${S.hikayeMenu?`<div class="card"><div class="row"><b class="grow">Hikaye paylaş · 24 saat görünür</b><button class="icb" data-hikayemenu aria-label="Kapat">✕</button></div>
-   <div class="ekm" style="grid-template-columns:repeat(3,1fr)"><label class="ekb"><span>🖼️</span>Galeri<input type="file" accept="image/*" class="hikayeIn" hidden></label>
-   <label class="ekb"><span>🤳</span>Ön kamera<input type="file" accept="image/*" capture="user" class="hikayeIn" hidden></label>
-   <label class="ekb"><span>📷</span>Arka kamera<input type="file" accept="image/*" capture="environment" class="hikayeIn" hidden></label></div>
+   <div class="ekm" style="grid-template-columns:repeat(3,1fr)"><button class="ekb" data-sec="hikaye:"><span>🖼️</span>Galeri</button>
+   <button class="ekb" data-sec="hikaye:user"><span>🤳</span>Ön kamera</button>
+   <button class="ekb" data-sec="hikaye:environment"><span>📷</span>Arka kamera</button></div>
    <div class="meta">24 saat sonra fotoğraf sunucudan tamamen silinir.</div></div>`:""}
   <div class="row"><h2 class="grow">Sohbetler</h2>${S.user.gizli?"":`<button class="btn sm" data-yeni>${S.yeniSohbet?"Vazgeç":"+ Yeni sohbet"}</button>`}</div>
   ${S.yeniSohbet?`<div class="card"><b>Kiminle sohbet edeceksin?</b>${uyeSirala(S.members.filter(m => m.onay && m.id !== me)).map(m => `<button class="ci" data-dm="${m.id}">${av(m.id)}<span class="mid"><span class="nm">${esc(m.ad)}</span><span class="pv"><span>${esc(m.motor)}</span></span></span></button>`).join("")}</div>`:""}
@@ -424,7 +425,8 @@ function balon(m, c) {
   else ic = `
    ${r?`<div class="quote"><b>${r.from===me?"Sen":esc(uye(r.from).ad)}</b>${onizle(r)}</div>`:""}
    ${m.hikayeYaniti?`<div class="quote"><b>Hikayeye yanıt</b></div>`:""}
-   ${m.tur==="foto"?(m.url?`<img class="mimg" src="${m.url}" alt="Fotoğraf" data-buyut="${m.id}">`:`<div class="meta">${m.medyaHata?"Fotoğraf açılamadı":"📷 Fotoğraf yükleniyor..."}</div>`):""}
+   ${m.tur==="foto"&&m.tek?tekBalon(m, mine, c):""}
+   ${m.tur==="foto"&&!m.tek?(m.url?`<img class="mimg" src="${m.url}" alt="Fotoğraf" data-buyut="${m.id}">`:`<div class="meta">${m.medyaHata?"Fotoğraf açılamadı":"📷 Fotoğraf yükleniyor..."}</div>`):""}
    ${m.tur==="ses"?`<div class="voice"><button class="play" data-play="${m.id}" aria-label="Oynat" ${m.url?"":"disabled"}>▶</button><div class="wave"><i style="animation-duration:${m.sn||1}s"></i></div><span class="meta">${sure(m.sn||0)}</span></div>`:""}
    ${k?(konumBitti(m)?`<div class="loc"><div class="map">📍</div><div><b>${k.dk?"Canlı konum":"Konum"}</b><div class="meta">Süresi doldu, konum gizlendi</div></div></div>`
      :`<div class="loc"><div class="map ${k.dk?"live":""}">📍</div><div><b>${k.dk?"🔴 Canlı konum":"Konum"}</b>
@@ -448,9 +450,14 @@ function chatView() {
    ${S.secili?eylemMenu(c):""}
    ${S.duzenle?`<div class="quote row" style="margin:0;flex-wrap:nowrap"><span class="grow" style="min-width:0"><b>✏️ Mesajı düzenliyorsun</b>${onizle(msgBul(S.duzenle)||{})}</span><button class="icb" data-duzenlex aria-label="Düzenlemeyi iptal et">✕</button></div>`:""}
    ${S.konumSec?konumSecView():""}
+   ${S.onizleme&&(S.onizleme.chat||S.chatOpen)===S.chatOpen?`<div class="card eylem onizleme"><div class="row"><b class="grow">📷 Fotoğraf gönder</b><button class="icb" data-onizlemex aria-label="İptal">✕</button></div>
+    <img src="${S.onizleme.url}" alt="Gönderilecek fotoğraf">
+    <button class="tekbtn ${S.onizleme.tek?"on":""}" data-tekac aria-pressed="${S.onizleme.tek}"><span class="bir">1</span>${S.onizleme.tek?"Tek seferlik görüntüleme: AÇIK":"Tek seferlik görüntüleme: kapalı"}</button>
+    <div class="meta">${S.onizleme.tek?"Her kişi fotoğrafı sadece bir kez açabilir. Herkes açınca (en geç 14 gün sonra) sunucudan silinir.":"Fotoğraf sohbette kalır."}</div>
+    <button class="btn pri" data-onizlemegonder>Gönder ➤</button></div>`:""}
    ${y?`<div class="quote row" style="margin:0;flex-wrap:nowrap"><span class="grow" style="min-width:0"><b>${y.from===me?"Sen":esc(uye(y.from).ad)}</b>${onizle(y)}</span><button class="icb" data-yanitx aria-label="Yanıtı iptal et">✕</button></div>`:""}
    <div id="oneriler" class="oneriler"></div>
-   ${S.ekMenu?`<div class="ekm"><label class="ekb"><span>🖼️</span>Galeri<input type="file" accept="image/*" id="fotoIn" hidden></label><label class="ekb"><span>📷</span>Kamera<input type="file" accept="image/*" capture="environment" id="fotoIn2" hidden></label><label class="ekb"><span>🤳</span>Ön kamera<input type="file" accept="image/*" capture="user" id="fotoIn3" hidden></label><button class="ekb" data-konumsec="anlik"><span>📍</span>Konum</button><button class="ekb" data-konumsec="canli"><span>🔴</span>Canlı konum</button></div>`:""}
+   ${S.ekMenu?`<div class="ekm"><button class="ekb" data-sec="sohbet:"><span>🖼️</span>Galeri</button><button class="ekb" data-sec="sohbet:environment"><span>📷</span>Kamera</button><button class="ekb" data-sec="sohbet:user"><span>🤳</span>Ön kamera</button><button class="ekb" data-konumsec="anlik"><span>📍</span>Konum</button><button class="ekb" data-konumsec="canli"><span>🔴</span>Canlı konum</button></div>`:""}
    ${S.kayit?`<div class="crow"><span class="rec">Kaydediliyor <span id="recT">${sure((now()-S.kayit.bas)/1000)}</span></span><button class="btn sm" data-recx>İptal</button><button class="send" data-recok aria-label="Sesli mesajı gönder">➤</button></div>`
    :`${S.emojiAcik?emojiPanel():""}<div class="crow"><button class="icb" data-ek aria-label="Ekle">${S.ekMenu?"✕":"+"}</button><button class="icb" data-emoji aria-label="Emoji">${S.emojiAcik?"⌨️":"😊"}</button><input id="msgIn" placeholder="Mesaj yaz · @ ile bahset" autocomplete="off" value="${esc(dr)}"><button class="send" data-send aria-label="Gönder" ${dr.trim()?"":"hidden"}>➤</button><button class="send" data-mic aria-label="Sesli mesaj kaydet" ${dr.trim()?"hidden":""}>🎤</button></div>`}`;
   const ssz = sessizMi(c.id);
@@ -497,6 +504,25 @@ function emojiPanel() {
   const son = emojiSon(), k = S.emojiKat ?? (son.length ? -1 : 0), liste = k === -1 ? son : EMOJI[k][1];
   return `<div class="emojipanel"><div class="emokat">${son.length?`<button class="${k===-1?"on":""}" data-emokat="-1" aria-label="Son kullanılanlar">🕘</button>`:""}${EMOJI.map(([ik], i) => `<button class="${k===i?"on":""}" data-emokat="${i}">${ik}</button>`).join("")}</div>
    <div class="emogrid">${liste.map(e => `<button data-emo="${e}">${e}</button>`).join("")}</div></div>`;
+}
+function tekBalon(m, mine, c) {
+  const gor = S.tekGoren?.[m.id] || [];
+  if (mine) { const dig = c.uyeler.filter(u => u !== m.from && bilinen(u)).length;
+    return `<div class="tekfoto"><span class="bir">1</span><span><b>Tek seferlik fotoğraf</b><small>${c.tip==="grup"?gor.length+"/"+dig+" kişi açtı":gor.length?"Açıldı":"Henüz açılmadı"}</small></span></div>`; }
+  if (gor.includes(S.user.id) || S.tekAcildi?.has(m.id)) return `<div class="tekfoto acildi"><span class="bir">1</span><span><b>Açıldı</b><small>Tek seferlik fotoğraf</small></span></div>`;
+  return `<button class="tekfoto" data-tekgor="${m.id}"><span class="bir">1</span><span><b>Fotoğraf</b><small>Tek seferlik · açmak için dokun</small></span></button>`;
+}
+function tekGoster(url, m) {
+  const box = document.createElement("div"); box.className = "tekview"; box.setAttribute("role", "dialog"); box.setAttribute("aria-label", "Tek seferlik fotoğraf");
+  const iz = esc(S.user.ad + " · " + new Date().toLocaleString("tr-TR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }));
+  box.innerHTML = `<div class="tekust"><span class="bir">1</span><span class="grow">${esc(uye(m.from).ad)} · tek seferlik</span><button class="icb" aria-label="Kapat">✕</button></div>
+    <div class="tekimg" style="background-image:url('${url}')"></div><div class="filigran">${Array(12).fill(`<span>${iz}</span>`).join("")}</div>
+    <div class="tekalt">Kapatınca bir daha açılamaz</div>`;
+  const kapat = () => { box.remove(); URL.revokeObjectURL(url); document.removeEventListener("visibilitychange", gizle); window.removeEventListener("blur", kapat); render(); };
+  const gizle = () => { if (document.visibilityState !== "visible") kapat(); };
+  box.addEventListener("click", kapat); box.addEventListener("contextmenu", e => e.preventDefault());
+  document.addEventListener("visibilitychange", gizle); window.addEventListener("blur", kapat);
+  document.body.appendChild(box);
 }
 function konumSecView() {
   const k = S.konumSec, sureler = KONUM_SURELER[k.tur];
@@ -562,12 +588,12 @@ async function gonderMsg(icerik, dosya, chatId = S.chatOpen) {
   const c = chatBul(chatId), yanit = S.yanit, bahs = icerik.text ? bahsedilenler(icerik.text, c) : [];
   const herkes = !!icerik.text && c.tip === "grup" && yonetici() && /(^|\s)@herkes(?![a-z0-9._])/i.test(icerik.text);
   const gecici = { id: geciciId--, chat: chatId, from: S.user.id, ts: now(), bekliyor: true, reply: yanit, bahs, herkes, ...icerik, guncel: new Date().toISOString() };
-  if (dosya) gecici.url = URL.createObjectURL(dosya);
+  if (dosya && !icerik.tek) gecici.url = URL.createObjectURL(dosya);
   c.mesajlar.push(gecici); S.yanit = null; S.secili = null; S.ekMenu = false; S.scrollBottom = true; render();
   try {
     const paketIcerik = { ...icerik }, anahtar = null;
-    if (dosya) { const yol = await API.yukle("medya", Date.now() + "-" + Math.random().toString(36).slice(2), dosya);
-      paketIcerik.medya = { yol, tip: dosya.type, acik: true }; medyaCache.set(yol, gecici.url); }
+    if (dosya) { const kova = icerik.tek ? "tek" : "medya", yol = await API.yukle(kova, Date.now() + "-" + Math.random().toString(36).slice(2), dosya);
+      paketIcerik.medya = { yol, tip: dosya.type, acik: true, kova }; if (!icerik.tek) medyaCache.set(yol, gecici.url); }
     const paket = paketle(paketIcerik);
     const silinme = icerik.konum?.bitis ? new Date(icerik.konum.bitis).toISOString() : null;
     const r = await API.mesajGonder(chatId, paket, yanit, bahs, silinme, herkes);
@@ -805,6 +831,14 @@ document.addEventListener("click", e => {
   if ("mic" in d) return kayitBasla();
   if ("recx" in d) return kayitBitir(false);
   if ("recok" in d) return kayitBitir(true);
+  if (d.tekgor) { const m = msgBul(+d.tekgor); if (!m || S.tekYukleniyor) return; S.tekYukleniyor = true; toast("Açılıyor...");
+    return API.tekAc(m.id).then(async r => { const b = await (await fetch(r.url)).blob(); (S.tekAcildi ||= new Set()).add(m.id); (S.tekGoren[m.id] ||= []).push(S.user.id);
+      tekGoster(URL.createObjectURL(b), m); }).catch(e => { (S.tekAcildi ||= new Set()).add(m.id); render(); toast("⚠️ " + e.message); }).finally(() => S.tekYukleniyor = false); }
+  if (d.sec !== undefined) { const [amac, kamera] = d.sec.split(":"); return dosyaSec(amac, kamera); }
+  if ("onizlemex" in d) { URL.revokeObjectURL(S.onizleme.url); S.onizleme = null; return render(); }
+  if ("tekac" in d) { S.onizleme.tek = !S.onizleme.tek; return render(); }
+  if ("onizlemegonder" in d) { const o = S.onizleme; S.onizleme = null; render(); URL.revokeObjectURL(o.url);
+    return gonderMsg(o.tek ? { tur: "foto", tek: true } : { tur: "foto" }, o.blob, o.chat || S.chatOpen); }
   if ("ek" in d) { S.ekMenu = !S.ekMenu; S.emojiAcik = false; return render(); }
   if ("emoji" in d) { S.emojiAcik = !S.emojiAcik; S.ekMenu = false; render(); if (!S.emojiAcik) $("#msgIn")?.focus(); else { document.activeElement?.blur(); window.scrollTo(0, document.body.scrollHeight); } return; }
   if (d.emokat !== undefined) { S.emojiKat = +d.emokat; return render(); }
@@ -831,7 +865,7 @@ document.addEventListener("click", e => {
   if ("menuiptal" in d) { S.menu = null; S.secili = null; return render(); }
   if ("bendensil" in d) { const id = S.secili; S.gizli.add(id); S.secili = null; S.menu = null; render(); return dene(() => API.bendenSil(id), "Mesaj senden silindi"); }
   if ("herkestensil" in d) { const m = msgBul(S.secili); S.secili = null; S.menu = null;
-    return dene(async () => { await API.herkestenSil(m.id); if (m.medya && m.from === me) API.dosyaSil("medya", [m.medya.yol]).catch(() => {});
+    return dene(async () => { await API.herkestenSil(m.id); if (m.medya && m.from === me) API.dosyaSil(m.medya.kova || "medya", [m.medya.yol]).catch(() => {});
       clearInterval(S.canliKonum[m.id]); delete S.canliKonum[m.id]; Object.assign(m, { silindi: true, text: "", tur: null, konum: null, medya: null, url: null }); delete S.tepki[m.id]; render(); }, "Mesaj herkesten silindi"); }
   if ("duzenle" in d) { const m = msgBul(S.secili); S.duzenle = m.id; S.draft[S.chatOpen] = m.text; S.secili = null; render(); const i = $("#msgIn"); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } return; }
   if ("duzenlex" in d) { S.duzenle = null; S.draft[S.chatOpen] = ""; return render(); }
@@ -869,15 +903,23 @@ document.addEventListener("keydown", e => {
   if (e.key === "Enter" && e.target.matches("[data-grupbilgi]")) e.target.click();
 });
 document.addEventListener("focusin", e => { if (e.target.id === "svy") { clearTimeout(S.hvT); const b = $(".bars i.run"); if (b) b.style.animationPlayState = "paused"; } });
-document.addEventListener("change", e => {
-  const f = e.target.files && e.target.files[0]; if (!f) return;
-  const ayna = e.target.getAttribute("capture") === "user";   // ön kamera: ekranda görüldüğü gibi (ayna) gönder
-  if (["fotoIn", "fotoIn2", "fotoIn3"].includes(e.target.id)) kucult(f, b => gonderMsg({ tur: "foto" }, b), 1280, false, ayna);
-  else if (e.target.classList.contains("hikayeIn")) { S.hikayeMenu = false; toast("Hikaye yükleniyor..."); kucult(f, b => dene(async () => {
+/* Tek, kalıcı dosya seçici: ekran yenilense de kaybolmaz (fotoğraf gönderme hatasının çözümü) */
+const secici = Object.assign(document.createElement("input"), { type: "file", accept: "image/*", hidden: true });
+document.body.appendChild(secici);
+function dosyaSec(amac, kamera) {
+  secici.value = ""; secici.dataset.amac = amac; secici.dataset.chat = S.chatOpen || "";
+  if (kamera) secici.setAttribute("capture", kamera); else secici.removeAttribute("capture");
+  secici.click();
+}
+secici.addEventListener("change", () => {
+  const f = secici.files && secici.files[0]; if (!f) return;
+  const ayna = secici.getAttribute("capture") === "user", amac = secici.dataset.amac, chat = secici.dataset.chat;   // ön kamera: ekranda görüldüğü gibi (ayna) gönder
+  if (amac === "sohbet") { toast("📷 Fotoğraf hazırlanıyor..."); kucult(f, b => { S.onizleme = { blob: b, url: URL.createObjectURL(b), chat, tek: false }; S.ekMenu = false; render(); }, 1280, false, ayna); }
+  else if (amac === "hikaye") { S.hikayeMenu = false; toast("Hikaye yükleniyor..."); kucult(f, b => dene(async () => {
     const yol = await API.yukle("hikaye", Date.now() + ".jpg", b); await API.hikayeEkle(yol); await yukleHikayeler(); render(); }, "Hikayen paylaşıldı · 24 saat görünür"), 1440, false, ayna); }
-  else if (e.target.classList.contains("fotoIn")) { S.fotoMenu = false; toast("Fotoğraf yükleniyor..."); kucult(f, b => dene(async () => {
+  else if (amac === "profil") { S.fotoMenu = false; toast("Fotoğraf yükleniyor..."); kucult(f, b => dene(async () => {
     await API.fotoYukle(b, S.user.foto); await yukleUyeler(); render(); }, "Profil fotoğrafı güncellendi"), 512, true, ayna); }
-  e.target.value = "";
+  secici.value = "";
 });
 document.addEventListener("submit", async e => {
   e.preventDefault(); const f = e.target.id, v = id => $("#" + id).value.trim();
@@ -944,12 +986,13 @@ async function degisti(tablo, p) {
     return gecikmeli("sohbet", async () => { await yukleSohbetler(); await yukleSonMesajlar(); }); }
   if (tablo === "hikayeler" && p.eventType === "INSERT" && r.uid && r.uid !== S.user.id) toast("📸 " + uye(r.uid).ad + " yeni hikaye paylaştı");
   if (tablo === "chats") { const c = chatBul(r.id); if (c && p.new) { c.aciklama = r.aciklama || ""; c.kapali = !!r.kapali; return render(); } return; }
-  const harita = { tepkiler: yukleTepkiler, duyurular: yukleDuyurular, etkinlikler: yukleEtkinlikler, katilim: yukleEtkinlikler, anketler: yukleAnketler, oylar: yukleAnketler, hikayeler: yukleHikayeler, profiles: yukleUyeler };
+  const harita = { tek_goren: yukleTekGoren, tepkiler: yukleTepkiler, duyurular: yukleDuyurular, etkinlikler: yukleEtkinlikler, katilim: yukleEtkinlikler, anketler: yukleAnketler, oylar: yukleAnketler, hikayeler: yukleHikayeler, profiles: yukleUyeler };
   if (harita[tablo]) gecikmeli(tablo, harita[tablo]);
 }
 function yaziyorGeldi(p) { if (p.uid === S.user?.id) return; S.yaziyor[p.chat] = { uid: p.uid, t: now() }; render(); setTimeout(render, 3600); }
 function onlineGeldi(l, bakis) { S.onlineHam = [l, bakis]; S.online = l.filter(bilinen); S.bakis = Object.fromEntries(Object.entries(bakis || {}).filter(([u]) => bilinen(u)));
-  if (S.durum !== "hazir") return; if (!S.chatOpen || S.grupBilgi) return render();
+  if (S.durum !== "hazir") return; const imza = S.online.join(",");
+  if (!S.chatOpen || S.grupBilgi) { if (imza !== S.onlineImza) { S.onlineImza = imza; render(); } return; }
   const el = $("#grupDurum"), c = chatBul(S.chatOpen); if (el && c) el.innerHTML = grupDurumYazi(c); }
 const bakanlar = c => Object.entries(S.bakis || {}).filter(([u, ch]) => ch === c.id && c.uyeler.includes(u)).map(([u]) => u);
 function grupDurumYazi(c) { return (c.kapali ? "🔒 Grup kapalı · " : "") + c.uyeler.filter(bilinen).length + " üye · 🟢 " + S.online.filter(u => c.uyeler.includes(u)).length + " çevrimiçi · 👀 " + bakanlar(c).length + " bakıyor"; }

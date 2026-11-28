@@ -155,6 +155,8 @@ const API = (() => {
     async sohbetTemizle(chatId) { const t = new Date().toISOString(); ok(await sb.from("chat_uyeler").update({ temizlenme: t, son_okuma: t }).eq("chat_id", chatId).eq("uid", benId)); },
     async okundu(chatId) { ok(await sb.from("chat_uyeler").update({ son_okuma: new Date().toISOString() }).eq("chat_id", chatId).eq("uid", benId)); },
     async dmAc(uid) { return ok(await sb.rpc("dm_ac", { diger: uid })); },
+    async tekGorenler() { return ok(await sb.from("tek_goren").select("mesaj_id, uid").limit(5000)); },
+    async tekAc(mesaj) { return fonksiyon("tekac", { mesaj }, true); },
     async tepkiler() { return ok(await sb.from("tepkiler").select("*").limit(2000)); },
     async tepki(mesajId, chatId, emoji) {
       if (!emoji) return ok(await sb.from("tepkiler").delete().eq("mesaj_id", mesajId).eq("uid", benId));
@@ -180,7 +182,7 @@ const API = (() => {
     /* ---- Canlı güncellemeler ---- */
     canli(degisti, yaziyorGeldi, onlineGeldi) {
       const ch = sb.channel("db");
-      ["mesajlar", "tepkiler", "chat_uyeler", "duyurular", "etkinlikler", "katilim", "anketler", "oylar", "hikayeler", "profiles", "chats"]
+      ["mesajlar", "tepkiler", "tek_goren", "chat_uyeler", "duyurular", "etkinlikler", "katilim", "anketler", "oylar", "hikayeler", "profiles", "chats"]
         .forEach(t => ch.on("postgres_changes", { event: "*", schema: "public", table: t }, p => degisti(t, p)));
       ch.subscribe();
       const y = sb.channel("yaziyor").on("broadcast", { event: "y" }, p => yaziyorGeldi(p.payload)).subscribe();
