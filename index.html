@@ -9,11 +9,13 @@
 <link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="apple-icon.png"><link rel="icon" href="icon-192.png">
 <link rel="preconnect" href="https://tqzbdxhrocflizwzpmeg.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preload" href="logo.webp" as="image">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
-<style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
+<style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0;background:#0d0d0f}@media (prefers-color-scheme:light){:root:not([data-tema="koyu"]) body{background:#f3f3f5}}:root[data-tema="acik"] body{background:#f3f3f5}:root[data-tema="koyu"] body{background:#0d0d0f}img{max-width:100%}[hidden]{display:none!important}</style>
 </head><body>
 <div class="app" id="app"></div><div id="toastBox"></div><div id="storyBox"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script>const LOGO="logo.webp";</script>
+<script>const LOGO="logo.webp";
+/* Tema ve masaüstü ayarını sayfa çizilmeden uygula (göz kırpmasın) */
+try { const a = JSON.parse(localStorage.getItem("ar-ayar") || "{}"); if (a.tema && a.tema !== "oto") document.documentElement.setAttribute("data-tema", a.tema); } catch (_) {}</script>
 <script>
 /* Her açılışta güncel sürümü yükler (GitHub Pages önbelleğini aşar) */
 (async () => {

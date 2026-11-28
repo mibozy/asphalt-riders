@@ -126,6 +126,31 @@ async function medyaHazirla(m) {
 }
 const paketle = icerik => ({ v: 0, d: icerik });   /* mesaj içeriği (şifresiz, sadece sohbet üyeleri okuyabilir) */
 
+/* ======================= AYARLAR (cihazda hatırlanır) ======================= */
+const AYAR_ANAHTAR = "ar-ayar";
+function ayarOku() { try { return JSON.parse(localStorage.getItem(AYAR_ANAHTAR) || "{}"); } catch (_) { return {}; } }
+function ayarYaz(k, v) { const a = ayarOku(); a[k] = v; try { localStorage.setItem(AYAR_ANAHTAR, JSON.stringify(a)); } catch (_) {} }
+const TEMALAR = [["oto", "🌗", "Otomatik (telefona göre)"], ["acik", "☀️", "Açık tema"], ["koyu", "🌙", "Koyu tema"]];
+function temaUygula() {
+  const t = ayarOku().tema || "oto", h = document.documentElement;
+  if (t === "oto") h.removeAttribute("data-tema"); else h.setAttribute("data-tema", t);
+  const koyu = t === "koyu" || (t === "oto" && matchMedia("(prefers-color-scheme: dark)").matches);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", koyu ? "#0d0d0f" : "#f4f4f6");
+}
+const masaGenis = () => innerWidth >= 900;
+const masaAktif = () => !!ayarOku().masaustu && masaGenis();
+temaUygula();
+S.tab = ["sohbet","duyuru","etkinlik","uyeler","aidat","profil"].includes(ayarOku().sekme) ? ayarOku().sekme : "sohbet";
+matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", temaUygula);
+let sonGenis = masaGenis();
+addEventListener("resize", () => { if (masaGenis() !== sonGenis) { sonGenis = masaGenis(); render(); } });
+function ustDugmeler() {
+  const t = ayarOku().tema || "oto", ti = TEMALAR.find(x => x[0] === t);
+  return `<button class="icb ust" data-tema aria-label="Tema: ${ti[2]}" title="Tema: ${ti[2]}">${ti[1]}</button>${masaGenis()?`<button class="icb ust ${masaAktif()?"on":""}" data-masa aria-label="Masaüstü modu" title="Masaüstü modu">🖥️</button>`:""}`;
+}
+function asagiKaydir() { const el = masaAktif() && $(".masa-ana .msgs"); if (el) el.scrollTop = el.scrollHeight; else window.scrollTo(0, document.body.scrollHeight); }
+const enAltta = () => { const el = masaAktif() && $(".masa-ana .msgs"); return el ? el.scrollTop + el.clientHeight >= el.scrollHeight - 120 : window.innerHeight + scrollY >= document.body.scrollHeight - 120; };
+
 /* ======================= GÖRÜNÜM ======================= */
 const odakGeri = id => { if (!id) return; const el = document.getElementById(id); if (!el || el.type === "file") return; el.focus({ preventScroll:true }); try { const n = el.value.length; el.setSelectionRange(n, n); } catch (_) {} };
 function render() {
@@ -140,18 +165,46 @@ function render() {
    <form class="form" id="fEpostaZorunlu"><label>E-posta<input id="ez" name="email" type="email" autocomplete="email" autocapitalize="none" required></label>
    ${S.err?`<div class="err">${esc(S.err)}</div>`:""}<button class="btn pri">Kaydet ve devam et</button></form><button class="btn" id="cikis">Çıkış yap</button><div class="sign">Made By : İbrahim Boz</div></div>`; odakGeri(act); return; }
   if (S.durum === "hata") { a.innerHTML = `<div class="login wrap"><img class="logo" src="${LOGO}" alt="Asphalt Riders logosu"><div class="card"><b>Yüklenirken bir sorun oldu</b><div class="meta">${esc(S.err)}</div></div><button class="btn pri" data-yenile>Tekrar dene</button><button class="btn" id="cikis">Çıkış yap</button><div class="sign">Made By : İbrahim Boz</div></div>`; return; }
+  if (masaAktif()) return masaRender(a, act);
+  document.body.classList.remove("masa");
+  if (S.uyeDetay && !S.chatOpen && S.tab === "uyeler") { a.innerHTML = uyeDetayView(); odakGeri(act); return; }
   if (S.chatOpen && S.grupBilgi) { a.innerHTML = grupBilgiView(); odakGeri(act); return; }
-  if (S.chatOpen) { a.innerHTML = chatView(); odakGeri(act); if (S.scrollBottom) { S.scrollBottom = false; requestAnimationFrame(() => window.scrollTo(0, document.body.scrollHeight)); } return; }
+  if (S.chatOpen) { a.innerHTML = chatView(); odakGeri(act); if (S.scrollBottom) { S.scrollBottom = false; requestAnimationFrame(asagiKaydir); } return; }
   const okToplam = benimChatler().reduce((n, c) => n + okunmamis(c), 0), bekleyen = S.members.filter(m => !m.onay).length;
   a.innerHTML = `
   <header class="top wrap"><img src="${LOGO}" alt="Asphalt Riders logosu"><div class="brand">ASPHALT<br><span>RIDERS</span></div>
-   <div class="who"><b>${esc(S.user.ad)}</b>${rolAd[S.user.rol]} · <span class="onl">🟢 ${S.online.length} çevrimiçi</span></div></header>
+   <div class="who"><b>${esc(S.user.ad)}</b>${rolAd[S.user.rol]} · <span class="onl">🟢 ${S.online.length} çevrimiçi</span></div>${ustDugmeler()}</header>
   <main class="wrap">${({ sohbet:sohbetView, duyuru:duyuruView, etkinlik:etkinlikView, uyeler:uyelerView, aidat:aidatView, profil:profilView })[S.tab]()}
    <div class="sign">Made By : İbrahim Boz</div></main>
   <nav class="tabs" aria-label="Bölümler"><div class="in">
-   ${[["sohbet","Sohbet"],["duyuru","Duyuru"],["etkinlik","Etkinlik"],["uyeler","Üyeler"],["aidat","Aidat"],["profil","Profil"]].map(([k, l]) =>
-     `<button class="tab ${S.tab===k?"on":""}" data-tab="${k}">${IC[k]}${l}${k==="uyeler"&&yetki("uye")&&bekleyen?`<span class="badge">${bekleyen}</span>`:""}${k==="sohbet"&&okToplam?`<span class="badge">${okToplam}</span>`:""}</button>`).join("")}
+   ${sekmeler()}
   </div></nav>`;
+  odakGeri(act);
+}
+function sekmeler() {
+  const okToplam = benimChatler().reduce((n, c) => n + okunmamis(c), 0), bekleyen = S.members.filter(m => !m.onay).length;
+  return [["sohbet","Sohbet"],["duyuru","Duyuru"],["etkinlik","Etkinlik"],["uyeler","Üyeler"],["aidat","Aidat"],["profil","Profil"]].map(([k, l]) =>
+     `<button class="tab ${S.tab===k?"on":""}" data-tab="${k}" title="${l}">${IC[k]}<span>${l}</span>${k==="uyeler"&&yetki("uye")&&bekleyen?`<span class="badge">${bekleyen}</span>`:""}${k==="sohbet"&&okToplam?`<span class="badge">${okToplam}</span>`:""}</button>`).join("");
+}
+/* Masaüstü: WhatsApp Web gibi; solda menü + sohbet listesi, sağda açık sohbet veya seçili bölüm */
+function masaRender(a, act) {
+  document.body.classList.add("masa");
+  const kay = {}; a.querySelectorAll("[data-kaydir]").forEach(el => kay[el.dataset.kaydir] = el.scrollTop);
+  const icerik = { sohbet: null, duyuru: duyuruView, etkinlik: etkinlikView, uyeler: uyelerView, aidat: aidatView, profil: profilView };
+  let sag;
+  if (S.chatOpen) sag = S.grupBilgi ? grupBilgiView() : chatView();
+  else if (S.tab === "uyeler" && S.uyeDetay) sag = uyeDetayView();
+  else if (S.tab !== "sohbet") sag = `<main class="wrap masa-icerik" data-kaydir="ic-${S.tab}">${icerik[S.tab]()}<div class="sign">Made By : İbrahim Boz</div></main>`;
+  else sag = `<div class="masa-bos"><img src="${LOGO}" alt=""><b>ASPHALT RIDERS</b><span>Soldan bir sohbet seç</span><small>Made By : İbrahim Boz</small></div>`;
+  a.innerHTML = `<div class="masa-izgara">
+   <nav class="masa-nav" aria-label="Bölümler"><img src="${LOGO}" alt="Asphalt Riders">${sekmeler()}<span class="grow"></span>${ustDugmeler()}</nav>
+   <section class="masa-liste"><header class="top wrap"><div class="brand">ASPHALT<br><span>RIDERS</span></div>
+     <div class="who"><b>${esc(S.user.ad)}</b>${rolAd[S.user.rol]} · <span class="onl">🟢 ${S.online.length}</span></div></header>
+     <div class="wrap masa-liste-ic" data-kaydir="liste">${sohbetView()}</div></section>
+   <section class="masa-ana">${sag}</section></div>`;
+  a.querySelectorAll("[data-kaydir]").forEach(el => { if (kay[el.dataset.kaydir] != null) el.scrollTop = kay[el.dataset.kaydir]; });
+  const msgs = a.querySelector(".masa-ana .msgs");
+  if (msgs) { if (S.scrollBottom || kay.mesaj == null) { S.scrollBottom = false; msgs.scrollTop = msgs.scrollHeight; } }
   odakGeri(act);
 }
 
@@ -263,15 +316,26 @@ function uyelerView() {
     ${yonetici() && onl.length ? `<div class="onlist">${onl.map(m => `<span class="onkisi">${av(m.id)}<small>${esc(m.ad.split(" ")[0])}</small></span>`).join("")}</div>` : ""}</div>
   ${yetki("uye")&&bek.length?`<h2>Onay bekleyenler</h2>${bek.map(m => `<div class="card"><div class="mem">${av(m.id)}<div class="info"><div class="ttl">${esc(m.ad)}</div><div class="meta">@${esc(m.username)} · ${esc(m.motor)} · <span class="plate">${esc(m.plaka)}</span></div><div class="meta">${esc(m.tel)}</div></div></div>
     <div class="row"><button class="btn pri sm" data-onay="${m.id}">Onayla</button><button class="btn sm" data-red="${m.id}">Reddet</button></div></div>`).join("")}`:""}
-  <h2>Üyeler</h2>${yetki("sohbet")||S.user.rol==="kurucu"?`<div class="sub">Yetki, yönetici ve susturma için üyeyi basılı tut.</div>`:""}
-  ${onayli.map(m => { const y = m.yetkiler || {};
-    return `<div class="card" ${uyeIslemler(m).length?`data-uzun="uye:${m.id}"`:""}><div class="mem">${av(m.id, "", true)}<div class="info">
-    <div class="row"><span class="ttl">${esc(m.ad)}</span>${m.rol!=="uye"?`<span class="chip ${m.rol==="kurucu"?"red":""}">${rolAd[m.rol]}</span>`:""}${m.susturuldu?`<span class="chip warn">🔇 Susturuldu</span>`:""}${m.gizli&&S.user.rol==="kurucu"?`<span class="chip">🙈 Gizli</span>`:""}</div>
-    <div class="meta">@${esc(m.username)} · ${esc(m.motor)} · <span class="plate">${esc(m.plaka)}</span></div>
-    ${yonetici()?`<div class="meta">📞 ${esc(m.tel)}</div>`:""}
-    ${S.user.rol==="kurucu"?`<div class="meta">✉️ ${S.epostalar?.[m.id]?esc(S.epostalar[m.id]):"<i>e-posta yok</i>"}</div>`:""}</div></div>
-    ${S.user.rol==="kurucu"&&m.rol==="yardimci"&&S.yetkiAcik===m.id?`<div class="yetkiler">${Object.entries(YETKI_ADLARI).map(([k, l]) => `<button class="ytk ${y[k]?"on":""}" data-yetki="${m.id}:${k}" aria-pressed="${!!y[k]}">${y[k]?"✓":"✕"} ${l}</button>`).join("")}</div>`:""}
-    ${m.id!==me&&!S.user.gizli?`<div class="row"><button class="btn sm" data-dm="${m.id}">Mesaj gönder</button>${S.yetkiAcik===m.id?`<button class="btn sm pri" data-yetkiac="${m.id}">Yetkileri kapat</button>`:""}</div>`:""}</div>`; }).join("")}`;
+  <h2>Üyeler <small class="say">${onayli.length}</small></h2>${yetki("sohbet")||S.user.rol==="kurucu"?`<div class="sub">Dokun: üye sayfası · Basılı tut: hızlı işlemler</div>`:""}
+  <div class="ulist">${onayli.map(m => `<button class="urow" data-uye="${m.id}" ${uyeIslemler(m).length?`data-uzun="uye:${m.id}"`:""}>${av(m.id, "", true)}
+    <span class="mid"><span class="nm">${esc(m.ad)}${m.id===me?" <small>(sen)</small>":""}</span><span class="pv">${esc(m.motor||"")}${m.plaka?` · <span class="plate">${esc(m.plaka)}</span>`:""}</span></span>
+    <span class="etiket">${m.rol!=="uye"?`<span class="chip ${m.rol==="kurucu"?"red":""}">${rolAd[m.rol]}</span>`:""}${m.susturuldu?`<span class="chip warn">🔇</span>`:""}${m.gizli&&S.user.rol==="kurucu"?`<span class="chip">🙈</span>`:""}</span>
+    <span class="ok">›</span></button>`).join("")}</div>`;
+}
+function uyeDetayView() {
+  const m = uye(S.uyeDetay), me = S.user.id, y = m.yetkiler || {}, isl = m.id !== me ? uyeIslemler(m) : (S.user.rol === "kurucu" ? uyeIslemler(m) : []);
+  const satir = (ik, et, de) => de ? `<div class="bilgi"><span>${ik}</span><div><small>${et}</small><b>${de}</b></div></div>` : "";
+  return `<header class="chead wrap"><button class="icb" data-uyegeri aria-label="Geri">←</button><span class="grow"><b>Üye bilgisi</b></span></header>
+  <main class="wrap" style="padding-block:16px 100px;display:flex;flex-direction:column;gap:14px" data-kaydir="uye">
+   <div class="card uyekart">${av(m.id, "dev")}<div class="ttl" style="font-size:20px">${esc(m.ad)}</div>
+    <div class="meta" style="justify-content:center">${rolAd[m.rol]} · @${esc(m.username)}${S.online.includes(m.id)?' · <span class="onl">🟢 çevrimiçi</span>':""}</div>
+    <div class="row" style="justify-content:center">${m.susturuldu?`<span class="chip warn">🔇 Susturuldu</span>`:""}${m.gizli&&S.user.rol==="kurucu"?`<span class="chip">🙈 Listeden gizli</span>`:""}</div>
+    ${m.id!==me&&!S.user.gizli?`<button class="btn pri" data-dm="${m.id}">💬 Mesaj gönder</button>`:""}</div>
+   <div class="card">${satir("🏍️", "Motosiklet", esc(m.motor||""))}${satir("🔢", "Plaka", m.plaka?`<span class="plate">${esc(m.plaka)}</span>`:"")}
+    ${yonetici()?satir("📞", "Telefon", esc(m.tel||"")):""}${S.user.rol==="kurucu"?satir("✉️", "E-posta", S.epostalar?.[m.id]?esc(S.epostalar[m.id]):"<i>yok</i>"):""}</div>
+   ${isl.length?`<div class="card"><b>Yönetim</b>${isl.join("")}
+    ${S.user.rol==="kurucu"&&m.rol==="yardimci"&&S.yetkiAcik===m.id?`<div class="yetkiler">${Object.entries(YETKI_ADLARI).map(([k, l]) => `<button class="ytk ${y[k]?"on":""}" data-yetki="${m.id}:${k}" aria-pressed="${!!y[k]}">${y[k]?"✓":"✕"} ${l}</button>`).join("")}</div>`:""}</div>`:""}
+  </main>`;
 }
 function uyeIslemler(m) {
   const y = m.yetkiler || {}, l = [];
@@ -470,7 +534,7 @@ function chatView() {
    <b>${ssz?"🔕 Bu sohbet sessizde":"Bu sohbeti sessize al"}</b><div class="meta">Sessizdeyken bu sohbetten <b>bildirim gelmez</b>. Senden bahsedilen ve @herkes mesajları yine gelir. Bu ayar sadece senin telefonunu etkiler.</div>
    ${ssz?`<div class="meta">${S.sessiz[c.id]===Infinity?"Süre: her zaman":"Bitiş: "+new Date(S.sessiz[c.id]).toLocaleString("tr-TR",{day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"})}</div>`:""}
    <div class="sureler">${[[480,"8 saat"],[10080,"1 hafta"],[0,"Her zaman"]].map(([dk, l]) => `<button class="ytk" data-sessiz="${dk}">🔕 ${l}</button>`).join("")}${ssz?`<button class="ytk on" data-sessiz="kaldir">🔔 Bildirimleri aç</button>`:""}</div></div></div>`}`:""}
-  <main class="msgs wrap">
+  <main class="msgs wrap" data-kaydir="mesaj">
    ${c.tip==="grup"&&c.aciklama?`<div class="e2e" style="color:var(--fg);border-color:var(--line);background:var(--panel)">${esc(c.aciklama)}</div>`:""}
    ${!c.tam&&c.mesajlar.length>=20?`<button class="btn sm" style="align-self:center" data-eski>Önceki mesajları yükle</button>`:""}
    ${gorunur(c).map(m => balon(m, c)).join("")}</main>
@@ -788,7 +852,9 @@ document.addEventListener("click", e => {
   if (t.id === "cikis") return dene(async () => { await Bildirim.cikis(); await API.cikis(); location.reload(); });
   if (S.durum !== "hazir") return;
   const me = S.user.id;
-  if (d.tab) { S.tab = d.tab; S.fotoMenu = false; S.hikayeMenu = false; render(); return window.scrollTo(0, 0); }
+  if (d.tab) { if (masaAktif() && d.tab !== "sohbet") { S.chatOpen = null; S.grupBilgi = false; } S.tab = d.tab; S.uyeDetay = null; ayarYaz("sekme", d.tab); S.fotoMenu = false; S.hikayeMenu = false; render(); return window.scrollTo(0, 0); }
+  if ("tema" in d) { const t = ayarOku().tema || "oto", i = TEMALAR.findIndex(x => x[0] === t), y = TEMALAR[(i + 1) % 3]; ayarYaz("tema", y[0]); temaUygula(); render(); return toast(y[1] + " " + y[2]); }
+  if ("masa" in d) { const y = !ayarOku().masaustu; ayarYaz("masaustu", y); render(); return toast(y ? "🖥️ Masaüstü modu açık" : "📱 Telefon görünümü"); }
   if (d.rsvp) { const [id, v] = d.rsvp.split(":"), ev = S.etkinlikler.find(x => x.id == id), yeni = ev.katilim[me] === v ? null : v;
     ev.katilim[me] = yeni || undefined; render(); return dene(() => API.katil(+id, yeni)); }
   if (d.delduyuru) return dene(async () => { await API.duyuruSil(+d.delduyuru); await yukleDuyurular(); render(); }, "Duyuru silindi");
@@ -797,9 +863,11 @@ document.addEventListener("click", e => {
   if (d.red) return dene(async () => { await API.uyeReddet(d.red); await yukleUyeler(); render(); }, "Başvuru reddedildi");
   if (d.rol) { const m = uye(d.rol), yeni = m.rol === "yardimci" ? "uye" : "yardimci";
     return dene(async () => { await API.rolDegistir(m.id, yeni); await yukleUyeler(); render(); }, yeni === "yardimci" ? "Yönetici yapıldı (tüm yetkiler açık)" : "Yöneticilikten alındı"); }
-  if (d.yetkiac) { S.yetkiAcik = S.yetkiAcik === d.yetkiac ? null : d.yetkiac; return render(); }
+  if (d.yetkiac) { S.uyeDetay = d.yetkiac; S.tab = "uyeler"; S.yetkiAcik = S.yetkiAcik === d.yetkiac ? null : d.yetkiac; return render(); }
   if (d.yetki) { const [uid, k] = d.yetki.split(":"), m = uye(uid), y = { ...(m.yetkiler || {}) }; y[k] = !y[k]; m.yetkiler = y; render();
     return dene(async () => { await API.yetkiAyarla(uid, y); await yukleUyeler(); render(); }); }
+  if (d.uye) { S.uyeDetay = d.uye; S.yetkiAcik = null; render(); return window.scrollTo(0, 0); }
+  if ("uyegeri" in d) { S.uyeDetay = null; S.yetkiAcik = null; return render(); }
   if (d.gizle) { const m = uye(d.gizle), yeni = !m.gizli;
     return dene(async () => { await API.gizle(m.id, yeni); await yukleUyeler(); render(); }, yeni ? "🙈 " + m.ad + " listeden gizlendi" : "👁️ " + m.ad + " listede görünüyor"); }
   if (d.sustur) { const m = uye(d.sustur), yeni = !m.susturuldu;
@@ -840,7 +908,7 @@ document.addEventListener("click", e => {
   if ("onizlemegonder" in d) { const o = S.onizleme; S.onizleme = null; render(); URL.revokeObjectURL(o.url);
     return gonderMsg(o.tek ? { tur: "foto", tek: true } : { tur: "foto" }, o.blob, o.chat || S.chatOpen); }
   if ("ek" in d) { S.ekMenu = !S.ekMenu; S.emojiAcik = false; return render(); }
-  if ("emoji" in d) { S.emojiAcik = !S.emojiAcik; S.ekMenu = false; render(); if (!S.emojiAcik) $("#msgIn")?.focus(); else { document.activeElement?.blur(); window.scrollTo(0, document.body.scrollHeight); } return; }
+  if ("emoji" in d) { S.emojiAcik = !S.emojiAcik; S.ekMenu = false; render(); if (!S.emojiAcik) $("#msgIn")?.focus(); else { document.activeElement?.blur(); asagiKaydir(); } return; }
   if (d.emokat !== undefined) { S.emojiKat = +d.emokat; return render(); }
   if (d.emo) { const inp = $("#msgIn"); if (!inp) return; const p = inp.selectionStart ?? inp.value.length;
     inp.value = inp.value.slice(0, p) + d.emo + inp.value.slice(inp.selectionEnd ?? p); const y = p + d.emo.length; try { inp.setSelectionRange(y, y); } catch (_) {}
@@ -975,7 +1043,7 @@ async function degisti(tablo, p) {
       c.mesajlar.push(m); c.mesajlar.sort((a, b) => a.id - b.id);
       if (S.yaziyor[c.id]?.uid === m.from) delete S.yaziyor[c.id];
       if (m.from !== S.user.id) {
-        if (S.chatOpen === c.id && document.visibilityState === "visible") { c.okuma[S.user.id] = now(); API.okundu(c.id).catch(() => {}); S.scrollBottom = window.innerHeight + scrollY >= document.body.scrollHeight - 200; }
+        if (S.chatOpen === c.id && document.visibilityState === "visible") { c.okuma[S.user.id] = now(); API.okundu(c.id).catch(() => {}); S.scrollBottom = enAltta(); }
         else toast((m.herkes ? "📣 " + uye(m.from).ad + " herkesten bahsetti" : (m.bahs || []).includes(S.user.id) ? "@ " + uye(m.from).ad + " senden bahsetti" : "💬 " + chatAd(c) + ": " + onizle(m).replace(/&[^;]+;/g, "")));
       }
     }
