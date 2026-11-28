@@ -34,6 +34,7 @@ const ms = t => new Date(t).getTime();
 const saat = t => new Date(t).toLocaleTimeString("tr-TR", { hour:"2-digit", minute:"2-digit" });
 const sure = s => Math.floor(s/60) + ":" + String(Math.floor(s%60)).padStart(2,"0");
 const once = t => { const d = Math.floor((now()-ms(t))/6e4); return d<1 ? "şimdi" : d<60 ? d+" dk önce" : Math.floor(d/60)+" sa önce"; };
+const bilinen = u => S.members.some(m => m.id === u);
 const uye = id => S.members.find(m => m.id === id) || { ad:"Eski üye", id, username:"" };
 const ayKey = (y, m) => y + "-" + String(m+1).padStart(2,"0");
 const GRUP = AYAR.genelSohbet;
@@ -69,6 +70,7 @@ const IC = {
 /* ======================= VERİ YÜKLEME ======================= */
 async function yukleUyeler() {
   S.members = await API.profiller(); const ben = S.members.find(m => m.id === S.user.id); if (ben) S.user = ben;
+  if (S.onlineHam) { const [l, bk] = S.onlineHam; S.online = l.filter(bilinen); S.bakis = Object.fromEntries(Object.entries(bk || {}).filter(([u]) => bilinen(u))); }
   const eksik = S.members.map(m => m.foto).filter(f => f && !S.fotoUrl[f]);
   if (eksik.length) try { Object.assign(S.fotoUrl, await API.fotoUrller(eksik)); } catch (_) {}
 }
@@ -263,18 +265,19 @@ function uyelerView() {
   <h2>Üyeler</h2>${yetki("sohbet")||S.user.rol==="kurucu"?`<div class="sub">Yetki, yönetici ve susturma için üyeyi basılı tut.</div>`:""}
   ${onayli.map(m => { const y = m.yetkiler || {};
     return `<div class="card" ${uyeIslemler(m).length?`data-uzun="uye:${m.id}"`:""}><div class="mem">${av(m.id, "", true)}<div class="info">
-    <div class="row"><span class="ttl">${esc(m.ad)}</span>${m.rol!=="uye"?`<span class="chip ${m.rol==="kurucu"?"red":""}">${rolAd[m.rol]}</span>`:""}${m.susturuldu?`<span class="chip warn">🔇 Susturuldu</span>`:""}</div>
+    <div class="row"><span class="ttl">${esc(m.ad)}</span>${m.rol!=="uye"?`<span class="chip ${m.rol==="kurucu"?"red":""}">${rolAd[m.rol]}</span>`:""}${m.susturuldu?`<span class="chip warn">🔇 Susturuldu</span>`:""}${m.gizli&&S.user.rol==="kurucu"?`<span class="chip">🙈 Gizli</span>`:""}</div>
     <div class="meta">@${esc(m.username)} · ${esc(m.motor)} · <span class="plate">${esc(m.plaka)}</span></div>
     ${yonetici()?`<div class="meta">📞 ${esc(m.tel)}</div>`:""}
     ${S.user.rol==="kurucu"?`<div class="meta">✉️ ${S.epostalar?.[m.id]?esc(S.epostalar[m.id]):"<i>e-posta yok</i>"}</div>`:""}</div></div>
     ${S.user.rol==="kurucu"&&m.rol==="yardimci"&&S.yetkiAcik===m.id?`<div class="yetkiler">${Object.entries(YETKI_ADLARI).map(([k, l]) => `<button class="ytk ${y[k]?"on":""}" data-yetki="${m.id}:${k}" aria-pressed="${!!y[k]}">${y[k]?"✓":"✕"} ${l}</button>`).join("")}</div>`:""}
-    ${m.id!==me?`<div class="row"><button class="btn sm" data-dm="${m.id}">Mesaj gönder</button>${S.yetkiAcik===m.id?`<button class="btn sm pri" data-yetkiac="${m.id}">Yetkileri kapat</button>`:""}</div>`:""}</div>`; }).join("")}`;
+    ${m.id!==me&&!S.user.gizli?`<div class="row"><button class="btn sm" data-dm="${m.id}">Mesaj gönder</button>${S.yetkiAcik===m.id?`<button class="btn sm pri" data-yetkiac="${m.id}">Yetkileri kapat</button>`:""}</div>`:""}</div>`; }).join("")}`;
 }
 function uyeIslemler(m) {
   const y = m.yetkiler || {}, l = [];
   if (S.user.rol === "kurucu") l.push(`<button class="btn" data-adform="${m.id}">✏️ Adını değiştir</button>`);
   if (S.user.rol === "kurucu" && m.rol === "yardimci") l.push(`<button class="btn" data-yetkiac="${m.id}">⚙️ Yetkiler (${Object.values(y).filter(Boolean).length}/4)</button>`);
   if (S.user.rol === "kurucu" && m.rol !== "kurucu") l.push(`<button class="btn" data-rol="${m.id}">${m.rol === "yardimci" ? "⬇️ Yöneticilikten al" : "⭐ Yönetici yap"}</button>`);
+  if (S.user.rol === "kurucu" && m.rol !== "kurucu") l.push(`<button class="btn" data-gizle="${m.id}">${m.gizli ? "👁️ Listede göster" : "🙈 Listeden gizle"}</button>`);
   if (yetki("sohbet") && m.rol !== "kurucu") l.push(`<button class="btn" data-sustur="${m.id}">${m.susturuldu ? "🔊 Susturmayı kaldır" : "🔇 Grupta sustur"}</button>`);
   return l;
 }
@@ -364,7 +367,7 @@ const benimChatler = () => S.chats.filter(c => c.uyeler.includes(S.user.id));
 const avHtml = (c, halka) => c.tip === "grup" ? `<span class="av"><img src="${LOGO}" alt=""></span>` : av(c.uyeler.find(x => x !== S.user.id) || S.user.id, "", halka);
 const aktifHikayeler = () => S.hikayeler.filter(h => now() - ms(h.ts) < 864e5);
 const msgBul = id => chatBul(S.chatOpen)?.mesajlar.find(m => m.id === id);
-const yazabilir = c => c.tip !== "grup" || yetki("sohbet") || (!c.kapali && !S.user.susturuldu);
+const yazabilir = c => c.tip !== "grup" || yetki("sohbet") || (!c.kapali && !S.user.susturuldu && !S.user.gizli);
 
 function metinHtml(t) {
   return esc(t).replace(/@([a-zA-Z0-9._]{3,20})/g, (h, u) => {
@@ -390,7 +393,7 @@ function sohbetView() {
   return `${!Bildirim.acik() ? `<div class="card bilcard"><b>🔔 Bildirimler kapalı</b><div class="meta">${Bildirim.iosEkleGerek() ? "iPhone'da bildirim almak için: Safari → Paylaş → <b>Ana Ekrana Ekle</b>, sonra uygulamayı ana ekrandan aç." : Bildirim.durumYazi()}</div>${Bildirim.iosEkleGerek() || !Bildirim.sorulmadi() ? "" : `<button class="btn sm pri" id="bildirimAc">Bildirimleri aç</button>`}</div>` : ""}
   <div class="stories">
     <div class="st">${benim.length?`<button class="ring new" data-hk="${me}" aria-label="Hikayeni gör">${av(me)}</button>`:`<button class="ring" data-hikayemenu aria-label="Hikaye ekle">${av(me)}</button>`}
-      <button class="plus" data-hikayemenu aria-label="Hikaye ekle">+</button><small>Hikayen</small></div>
+      ${S.user.gizli?"":`<button class="plus" data-hikayemenu aria-label="Hikaye ekle">+</button>`}<small>Hikayen</small></div>
     ${hikayeSirasi().map(u => `<div class="st"><button class="ring ${yeni(u)?"new":"seen"}" data-hk="${u}" aria-label="${esc(uye(u).ad)} hikayesi">${av(u)}</button><small>${esc(uye(u).ad.split(" ")[0])}</small></div>`).join("")}
   </div>
   ${S.hikayeMenu?`<div class="card"><div class="row"><b class="grow">Hikaye paylaş · 24 saat görünür</b><button class="icb" data-hikayemenu aria-label="Kapat">✕</button></div>
@@ -398,7 +401,7 @@ function sohbetView() {
    <label class="ekb"><span>🤳</span>Ön kamera<input type="file" accept="image/*" capture="user" class="hikayeIn" hidden></label>
    <label class="ekb"><span>📷</span>Arka kamera<input type="file" accept="image/*" capture="environment" class="hikayeIn" hidden></label></div>
    <div class="meta">24 saat sonra fotoğraf sunucudan tamamen silinir.</div></div>`:""}
-  <div class="row"><h2 class="grow">Sohbetler</h2><button class="btn sm" data-yeni>${S.yeniSohbet?"Vazgeç":"+ Yeni sohbet"}</button></div>
+  <div class="row"><h2 class="grow">Sohbetler</h2>${S.user.gizli?"":`<button class="btn sm" data-yeni>${S.yeniSohbet?"Vazgeç":"+ Yeni sohbet"}</button>`}</div>
   ${S.yeniSohbet?`<div class="card"><b>Kiminle sohbet edeceksin?</b>${uyeSirala(S.members.filter(m => m.onay && m.id !== me)).map(m => `<button class="ci" data-dm="${m.id}">${av(m.id)}<span class="mid"><span class="nm">${esc(m.ad)}</span><span class="pv"><span>${esc(m.motor)}</span></span></span></button>`).join("")}</div>`:""}
   <div class="clist">${chats.map(c => { const son = gorunur(c).at(-1), n = okunmamis(c), yz = yaziyorKim(c);
     return `<button class="ci" data-chat="${c.id}" data-uzun="chat:${c.id}">${avHtml(c)}<span class="mid"><span class="nm">${c.tip==="grup"?"📌 ":""}${esc(chatAd(c))}${c.tip==="grup"&&c.kapali?" 🔒":""}${sessizMi(c.id)?" 🔕":""}<small>${son?saat(son.ts):""}</small></span>
@@ -440,7 +443,7 @@ function chatView() {
   const alt = yz ? `<small class="typing">${c.tip==="grup"?esc(uye(yz).ad.split(" ")[0])+" ":""}yazıyor...</small>` : `<small>${c.tip==="grup"?`<span id="grupDurum">${grupDurumYazi(c)}</span>`:"@"+esc(uye(c.uyeler.find(x => x !== me)).username||"")}</small>`;
   const y = S.yanit && msgBul(S.yanit);
   let alt2;
-  if (!yazabilir(c)) alt2 = `${S.secili?eylemMenu(c):""}<div class="note" style="text-align:center">${c.kapali?"🔒 Grup şu an kapalı. Sadece yöneticiler mesaj gönderebilir.":"🔇 Grupta mesaj gönderme yetkin kapatıldı."}</div>`;
+  if (!yazabilir(c)) alt2 = `${S.secili?eylemMenu(c):""}<div class="note" style="text-align:center">${c.kapali?"🔒 Grup şu an kapalı. Sadece yöneticiler mesaj gönderebilir.":S.user.gizli?"🙈 Gruba mesaj gönderemezsin. Mesajları okuyabilirsin.":"🔇 Grupta mesaj gönderme yetkin kapatıldı."}</div>`;
   else alt2 = `
    ${S.secili?eylemMenu(c):""}
    ${S.duzenle?`<div class="quote row" style="margin:0;flex-wrap:nowrap"><span class="grow" style="min-width:0"><b>✏️ Mesajı düzenliyorsun</b>${onizle(msgBul(S.duzenle)||{})}</span><button class="icb" data-duzenlex aria-label="Düzenlemeyi iptal et">✕</button></div>`:""}
@@ -473,7 +476,7 @@ function eylemMenu(c) {
   const m = msgBul(S.secili); if (!m) return "";
   const mine = m.from === S.user.id, silinebilir = !m.silindi && !m.bekliyor && (mine || (c.tip === "grup" && yetki("sohbet")));
   if (S.menu === "bilgi") {
-    const dig = c.uyeler.filter(u => u !== m.from), gordu = uyeSirala(dig.filter(u => (c.okuma[u] || 0) >= m.ts).map(uye)), gormedi = uyeSirala(dig.filter(u => (c.okuma[u] || 0) < m.ts).map(uye));
+    const dig = c.uyeler.filter(u => u !== m.from && bilinen(u)), gordu = uyeSirala(dig.filter(u => (c.okuma[u] || 0) >= m.ts).map(uye)), gormedi = uyeSirala(dig.filter(u => (c.okuma[u] || 0) < m.ts).map(uye));
     const satir = u => `<div class="mem" style="gap:8px">${av(u.id)}<span>${esc(u.ad)}</span></div>`;
     return `<div class="card eylem" style="max-height:45vh;overflow-y:auto"><div class="row"><b class="grow">ℹ️ Mesaj bilgisi</b><button class="icb" data-menuiptal aria-label="Kapat">✕</button></div>
      <div class="meta">Gönderen: ${esc(uye(m.from).ad)} · ${new Date(m.ts).toLocaleString("tr-TR",{day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"})}</div>
@@ -771,6 +774,8 @@ document.addEventListener("click", e => {
   if (d.yetkiac) { S.yetkiAcik = S.yetkiAcik === d.yetkiac ? null : d.yetkiac; return render(); }
   if (d.yetki) { const [uid, k] = d.yetki.split(":"), m = uye(uid), y = { ...(m.yetkiler || {}) }; y[k] = !y[k]; m.yetkiler = y; render();
     return dene(async () => { await API.yetkiAyarla(uid, y); await yukleUyeler(); render(); }); }
+  if (d.gizle) { const m = uye(d.gizle), yeni = !m.gizli;
+    return dene(async () => { await API.gizle(m.id, yeni); await yukleUyeler(); render(); }, yeni ? "🙈 " + m.ad + " listeden gizlendi" : "👁️ " + m.ad + " listede görünüyor"); }
   if (d.sustur) { const m = uye(d.sustur), yeni = !m.susturuldu;
     return dene(async () => { await API.sustur(m.id, yeni); await yukleUyeler(); render(); }, yeni ? m.ad + " grupta susturuldu" : "Susturma kaldırıldı"); }
   if (d.pay) { const [uid, ay] = d.pay.split("|"), od = !S.aidat.odemeler[d.pay]; S.aidat.odemeler[d.pay] = od; render(); return dene(() => API.odemeDegistir(uid, ay, od)); }
@@ -943,11 +948,11 @@ async function degisti(tablo, p) {
   if (harita[tablo]) gecikmeli(tablo, harita[tablo]);
 }
 function yaziyorGeldi(p) { if (p.uid === S.user?.id) return; S.yaziyor[p.chat] = { uid: p.uid, t: now() }; render(); setTimeout(render, 3600); }
-function onlineGeldi(l, bakis) { S.online = l; S.bakis = bakis || {};
+function onlineGeldi(l, bakis) { S.onlineHam = [l, bakis]; S.online = l.filter(bilinen); S.bakis = Object.fromEntries(Object.entries(bakis || {}).filter(([u]) => bilinen(u)));
   if (S.durum !== "hazir") return; if (!S.chatOpen || S.grupBilgi) return render();
   const el = $("#grupDurum"), c = chatBul(S.chatOpen); if (el && c) el.innerHTML = grupDurumYazi(c); }
 const bakanlar = c => Object.entries(S.bakis || {}).filter(([u, ch]) => ch === c.id && c.uyeler.includes(u)).map(([u]) => u);
-function grupDurumYazi(c) { return (c.kapali ? "🔒 Grup kapalı · " : "") + c.uyeler.length + " üye · 🟢 " + S.online.filter(u => c.uyeler.includes(u)).length + " çevrimiçi · 👀 " + bakanlar(c).length + " bakıyor"; }
+function grupDurumYazi(c) { return (c.kapali ? "🔒 Grup kapalı · " : "") + c.uyeler.filter(bilinen).length + " üye · 🟢 " + S.online.filter(u => c.uyeler.includes(u)).length + " çevrimiçi · 👀 " + bakanlar(c).length + " bakıyor"; }
 function bakisGuncelle() { try { const h = S.durum === "hazir" && S.chatOpen && !S.grupBilgi && document.visibilityState === "visible" ? S.chatOpen : null;
   if (Canli && S.sonBakis !== h) { S.sonBakis = h; Canli.bak(h); } } catch (_) {} }
 

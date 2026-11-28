@@ -75,6 +75,7 @@ const API = (() => {
     async uyeReddet(id) { ok(await sb.rpc("uye_reddet", { uid: id })); },
     async rolDegistir(id, rol) { ok(await sb.rpc("rol_degistir", { uid: id, yeni: rol })); },
     async yetkiAyarla(id, y) { ok(await sb.rpc("yetki_ayarla", { uid: id, y })); },
+    async gizle(id, durum) { ok(await sb.rpc("uye_gizle", { uid: id, durum })); },
     async sustur(id, durum) { ok(await sb.rpc("uye_sustur", { uid: id, durum })); },
     async grupAyarla(aciklama, kapali) { ok(await sb.rpc("grup_ayarla", { yeni_aciklama: aciklama, yeni_kapali: kapali })); },
     async epostam() { const d = ok(await sb.from("iletisim").select("eposta").eq("uid", benId).maybeSingle()); return d?.eposta || ""; },
