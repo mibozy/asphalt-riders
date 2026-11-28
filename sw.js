@@ -2,7 +2,24 @@
    Mesaj bildirimleri telefona şifreli gelir, şifresi burada (cihazda) açılır. */
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", e => e.waitUntil(self.clients.claim()));
-self.addEventListener("fetch", () => {});
+// Hızlı açılış: sürüm etiketli dosyalar (?v=) ve sabit kütüphaneler önbellekten gelir
+const ONBELLEK = "ar-v1";
+self.addEventListener("fetch", e => {
+  const u = new URL(e.request.url);
+  if (e.request.method !== "GET") return;
+  const sabit = (u.origin === location.origin && (u.searchParams.has("v"))) || u.href.includes("supabase-js@2.45.4") || u.host === "fonts.gstatic.com";
+  if (!sabit) return;
+  e.respondWith(caches.open(ONBELLEK).then(async c => {
+    const var_ = await c.match(e.request); if (var_) return var_;
+    const r = await fetch(e.request);
+    if (r.ok) {
+      c.put(e.request, r.clone());
+      const v = u.searchParams.get("v");   // eski sürüm dosyalarını temizle
+      if (v) for (const k of await c.keys()) { const ku = new URL(k.url); if (ku.searchParams.has("v") && ku.searchParams.get("v") !== v) c.delete(k); }
+    }
+    return r;
+  }));
+});
 
 const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 function anahtarAl(uid) {

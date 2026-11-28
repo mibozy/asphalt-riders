@@ -122,17 +122,17 @@ const API = (() => {
     async aidat() {
       const ayar = ok(await sb.from("aidat_ayar").select("*").single());
       const od = ok(await sb.from("aidat_odeme").select("*"));
-      return { aktif: ayar.aktif, tutar: +ayar.tutar, odemeler: Object.fromEntries(od.map(o => [o.uid + "|" + o.ay, true])) };
+      return { aktif: ayar.aktif, tutar: +ayar.tutar, iban: ayar.iban || "", alici: ayar.alici || "", aciklama: ayar.aciklama || "", odemeler: Object.fromEntries(od.map(o => [o.uid + "|" + o.ay, true])) };
     },
-    async aidatAyar(aktif, tutar) { ok(await sb.from("aidat_ayar").update({ aktif, tutar }).eq("id", 1)); },
+    async aidatAyar(b) { ok(await sb.from("aidat_ayar").update(b).eq("id", 1)); },
     async odemeDegistir(uid, ay, odendi) {
       if (odendi) ok(await sb.from("aidat_odeme").insert({ uid, ay }));
       else ok(await sb.from("aidat_odeme").delete().eq("uid", uid).eq("ay", ay));
     },
 
     /* ---- Sohbet ---- */
-    async sohbetler() { return ok(await sb.from("chats").select("*, chat_uyeler(uid,son_okuma)")); },
-    async sonMesajlar() { return ok(await sb.from("mesajlar").select("*").order("id", { ascending: false }).limit(400)); },
+    async sohbetler() { return ok(await sb.from("chats").select("*, chat_uyeler(uid,son_okuma,temizlenme)")); },
+    async sonMesajlar() { return ok(await sb.from("mesajlar").select("*").order("id", { ascending: false }).limit(250)); },
     async mesajlar(chatId, oncekiId) {
       let q = sb.from("mesajlar").select("*").eq("chat_id", chatId).order("id", { ascending: false }).limit(80);
       if (oncekiId) q = q.lt("id", oncekiId);
@@ -150,6 +150,7 @@ const API = (() => {
     },
     async gizlenenler() { return ok(await sb.from("gizlenen").select("mesaj_id")).map(x => x.mesaj_id); },
     async mesajGuncelle(id, sifreli) { ok(await sb.from("mesajlar").update({ sifreli, updated_at: new Date().toISOString() }).eq("id", id)); },
+    async sohbetTemizle(chatId) { const t = new Date().toISOString(); ok(await sb.from("chat_uyeler").update({ temizlenme: t, son_okuma: t }).eq("chat_id", chatId).eq("uid", benId)); },
     async okundu(chatId) { ok(await sb.from("chat_uyeler").update({ son_okuma: new Date().toISOString() }).eq("chat_id", chatId).eq("uid", benId)); },
     async dmAc(uid) { return ok(await sb.rpc("dm_ac", { diger: uid })); },
     async tepkiler() { return ok(await sb.from("tepkiler").select("*").limit(2000)); },

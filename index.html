@@ -7,6 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Asphalt Riders">
 <link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="apple-icon.png"><link rel="icon" href="icon-192.png">
+<link rel="preconnect" href="https://tqzbdxhrocflizwzpmeg.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin><link rel="preload" href="logo.webp" as="image">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
 <style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
 </head><body>
@@ -19,7 +20,8 @@
   let v = Date.now();
   try { v = (await (await fetch("version.json?t=" + Date.now(), { cache: "no-store" })).json()).v; } catch (_) {}
   const css = document.createElement("link"); css.rel = "stylesheet"; css.href = "style.css?v=" + v; document.head.appendChild(css);
-  for (const f of ["api", "sifre", "bildirim", "app"]) await new Promise((ok, no) => { const s = document.createElement("script"); s.src = "js/" + f + ".js?v=" + v; s.onload = ok; s.onerror = no; document.body.appendChild(s); });
+  // Dosyalar aynı anda indirilir, sırayla çalışır (hızlı açılış)
+  for (const f of ["api", "sifre", "bildirim", "app"]) { const s = document.createElement("script"); s.src = "js/" + f + ".js?v=" + v; s.async = false; document.body.appendChild(s); }
 })();
 </script>
 </body></html>

@@ -231,3 +231,9 @@ th{color:var(--muted);font-weight:500;font-size:12px}
 .sv{touch-action:none;user-select:none;-webkit-user-select:none}
 .sv>img{pointer-events:none}
 .oneri .av{display:grid;place-items:center;font-size:16px}
+/* ===== v7 ===== */
+.kopya{display:flex;align-items:center;gap:10px;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.kopya>div{flex:1;min-width:0;display:flex;flex-direction:column}
+.kopya b{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.ci{-webkit-touch-callout:none;user-select:none}
+.login .logo{width:200px;image-rendering:auto}
