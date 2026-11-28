@@ -227,9 +227,9 @@ begin
     r := r || case when 'bool'='hata' then '✅ A grupta üye sayısında gizliyi saymaz (engellendi)' else '❌ A grupta üye sayısında gizliyi saymaz HATA: '||sqlerrm end || E'\n';
   end;
   begin
+    delete from chats where id=DKB;
     perform set_config('request.jwt.claims', json_build_object('sub',B,'role','authenticated')::text, true);
     perform set_config('role','authenticated', true);
-    delete from chats where id=DKB;
     execute $q$select dm_ac($4) is not null$q$ into sonuc using A,B,C,K,D,DAB,DKB;
     perform set_config('role','postgres', true);
     r := r || case when sonuc then '✅ Gizli üye kurucuyla yeni özel sohbet başlatır' else '❌ Gizli üye kurucuyla yeni özel sohbet başlatır' end || E'\n';
