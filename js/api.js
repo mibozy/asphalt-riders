@@ -180,7 +180,7 @@ const API = (() => {
     },
 
     /* ---- Canlı güncellemeler ---- */
-    canli(degisti, yaziyorGeldi, onlineGeldi) {
+    canli(degisti, yaziyorGeldi, onlineGeldi, gizliMi = () => false) {
       const ch = sb.channel("db");
       ["mesajlar", "tepkiler", "tek_goren", "chat_uyeler", "duyurular", "etkinlikler", "katilim", "anketler", "oylar", "hikayeler", "profiles", "chats"]
         .forEach(t => ch.on("postgres_changes", { event: "*", schema: "public", table: t }, p => degisti(t, p)));
@@ -190,9 +190,10 @@ const API = (() => {
       let bakilan = null, bagli = false;
       on.on("presence", { event: "sync" }, () => { const st = on.presenceState();
           onlineGeldi(Object.keys(st), Object.fromEntries(Object.entries(st).map(([k, v]) => [k, v.find(x => x.chat)?.chat || null]))); })
-        .subscribe(st => { if (st === "SUBSCRIBED") { bagli = true; on.track({ t: Date.now(), chat: bakilan }); } });
-      return { yaziyor: (chatId) => y.send({ type: "broadcast", event: "y", payload: { chat: chatId, uid: benId } }),
-        bak(chatId) { bakilan = chatId; if (bagli) on.track({ t: Date.now(), chat: chatId }); } };
+        .subscribe(st => { if (st === "SUBSCRIBED") { bagli = true; if (!gizliMi()) on.track({ t: Date.now(), chat: bakilan }); } });
+      // Gizli üye çevrimiçi/bakıyor/yazıyor bilgisini hiç göndermez
+      return { yaziyor: (chatId) => { if (!gizliMi()) y.send({ type: "broadcast", event: "y", payload: { chat: chatId, uid: benId } }); },
+        bak(chatId) { bakilan = chatId; if (!bagli) return; if (gizliMi()) on.untrack(); else on.track({ t: Date.now(), chat: chatId }); } };
     },
     tazele() { sb.realtime.connect(); }
   };

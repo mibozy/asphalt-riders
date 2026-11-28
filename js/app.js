@@ -70,6 +70,7 @@ const IC = {
 /* ======================= VERİ YÜKLEME ======================= */
 async function yukleUyeler() {
   S.members = await API.profiller(); const ben = S.members.find(m => m.id === S.user.id); if (ben) S.user = ben;
+  if (S.user.gizli && Canli) { S.sonBakis = undefined; bakisGuncelle(); }
   if (S.onlineHam) { const [l, bk] = S.onlineHam; S.online = l.filter(bilinen); S.bakis = Object.fromEntries(Object.entries(bk || {}).filter(([u]) => bilinen(u))); }
   const eksik = S.members.map(m => m.foto).filter(f => f && !S.fotoUrl[f]);
   if (eksik.length) try { Object.assign(S.fotoUrl, await API.fotoUrller(eksik)); } catch (_) {}
@@ -1082,7 +1083,7 @@ async function baslat() {
     await hepsiniYukle();
     if (!S.epostam) { S.durum = "eposta"; S.err = ""; return render(); }
     S.durum = "hazir"; render();
-    if (!Canli) Canli = API.canli(degisti, yaziyorGeldi, onlineGeldi);
+    if (!Canli) Canli = API.canli(degisti, yaziyorGeldi, onlineGeldi, () => !!S.user?.gizli);
     bakisGuncelle();
     Bildirim.giris();
     API.eskiHikayelerimiTemizle().catch(() => {});
