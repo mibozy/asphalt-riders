@@ -1,5 +1,5 @@
 // ASPHALT RIDERS · Sunucu fonksiyonu (Supabase Edge Function: "asphalt")
-// İşlemler: bildir (push + e-posta), sifre (şifre sıfırlama linki), toplu (kurucu toplu e-posta), temizle (24 saatlik hikayeleri sil)
+// İşlemler: bildir (push + e-posta), sifre (şifre sıfırlama linki), toplu (kurucu toplu e-posta), temizle (24 saatlik hikayeleri + tek seferlik fotoğrafları sil), tekac (tek seferlik fotoğrafı bir kez aç)
 // Gizli anahtarlar Supabase → Edge Functions → Secrets bölümünde: VAPID_PRIVATE, BREVO_KEY
 // Made By : İbrahim Boz
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
@@ -57,7 +57,7 @@ async function onayliUyeler() { const { data } = await sb.from("profiles").selec
 async function epostalar(uids: string[]) { const { data } = await sb.from("iletisim").select("eposta").in("uid", uids); return (data || []).map(x => x.eposta); }
 
 function ozet(m: { text?: string; tur?: string; konum?: { dk?: number }; hikayeYaniti?: boolean }) {
-  if (m.tur === "foto") return "📷 Fotoğraf";
+  if (m.tur === "foto") return m.tek ? "① Tek seferlik fotoğraf" : "📷 Fotoğraf";
   if (m.tur === "ses") return "🎤 Sesli mesaj";
   if (m.konum) return m.konum.dk ? "📍 Canlı konum paylaştı" : "📍 Konum paylaştı";
   return kisalt((m.hikayeYaniti ? "↩ Hikayene yanıt: " : "") + (m.text || ""), 300);
@@ -143,6 +143,43 @@ async function temizle() {
   return { silinen };
 }
 
+// Tek seferlik fotoğraf: kişi başı bir kez, 60 saniyelik link. Gönderen dahil kimse ikinci kez açamaz.
+async function tekAc(req: Request, mesaj: number) {
+  const jwt = (req.headers.get("Authorization") || "").replace("Bearer ", "");
+  const { data } = await sb.auth.getUser(jwt); const uid = data.user?.id;
+  if (!uid) return cevap({ hata: "Oturum yok" }, 401);
+  const { data: m } = await sb.from("mesajlar").select("id, chat_id, gonderen, sifreli, silindi, medya_silindi").eq("id", mesaj).maybeSingle();
+  const md = m?.sifreli?.d?.medya;
+  if (!m || m.silindi || !m.sifreli?.d?.tek || md?.kova !== "tek") return cevap({ hata: "Fotoğraf bulunamadı" }, 404);
+  if (!String(md.yol || "").startsWith(m.gonderen + "/")) return cevap({ hata: "Geçersiz fotoğraf" }, 400);
+  if (m.gonderen === uid) return cevap({ hata: "Kendi tek seferlik fotoğrafını açamazsın" }, 403);
+  if (m.medya_silindi) return cevap({ hata: "Bu fotoğrafın süresi doldu" }, 410);
+  const { data: uy } = await sb.from("chat_uyeler").select("uid").eq("chat_id", m.chat_id).eq("uid", uid).maybeSingle();
+  const { data: p } = await sb.from("profiles").select("onay").eq("id", uid).maybeSingle();
+  if (!uy || !p?.onay) return cevap({ hata: "Yetki yok" }, 403);
+  const { error } = await sb.from("tek_goren").insert({ mesaj_id: m.id, uid });
+  if (error) return cevap({ hata: "Bu fotoğrafı zaten açtın" }, 410);
+  const { data: s, error: e2 } = await sb.storage.from("tek").createSignedUrl(md.yol, 60);
+  if (e2 || !s) return cevap({ hata: "Fotoğraf açılamadı" }, 500);
+  return cevap({ url: s.signedUrl });
+}
+
+// Herkes açtıysa veya 14 gün geçtiyse tek seferlik fotoğrafı sunucudan sil
+async function tekTemizle() {
+  const { data: l } = await sb.from("mesajlar").select("id, chat_id, gonderen, sifreli, created_at, silindi")
+    .eq("medya_silindi", false).filter("sifreli->d->medya->>kova", "eq", "tek").limit(500);
+  let silinen = 0; const sinir = Date.now() - 14 * 864e5;
+  for (const m of l || []) {
+    const { count: uyeSay } = await sb.from("chat_uyeler").select("uid", { count: "exact", head: true }).eq("chat_id", m.chat_id).neq("uid", m.gonderen);
+    const { count: gorSay } = await sb.from("tek_goren").select("uid", { count: "exact", head: true }).eq("mesaj_id", m.id);
+    if (m.silindi || new Date(m.created_at).getTime() < sinir || (gorSay || 0) >= (uyeSay || 0)) {
+      const yol = m.sifreli?.d?.medya?.yol; if (yol) await sb.storage.from("tek").remove([yol]);
+      await sb.from("mesajlar").update({ medya_silindi: true }).eq("id", m.id); silinen++;
+    }
+  }
+  return silinen;
+}
+
 Deno.serve(async req => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   try {
@@ -150,7 +187,8 @@ Deno.serve(async req => {
     if (b.islem === "bildir") return cevap(await bildir(b.tablo, b.id));
     if (b.islem === "sifre") { await sifre(b.kimlik); return cevap({ tamam: true }); }
     if (b.islem === "toplu") return await toplu(req, b.konu, b.metin);
-    if (b.islem === "temizle") return cevap(await temizle());
+    if (b.islem === "temizle") return cevap({ ...(await temizle()), tek: await tekTemizle() });
+    if (b.islem === "tekac") return await tekAc(req, +b.mesaj);
     if (b.islem === "durum") return cevap({ push: !!VAPID_PRIVATE, eposta: !!BREVO_KEY });
     return cevap({ hata: "Bilinmeyen işlem" }, 400);
   } catch (e) { console.error(e); return cevap({ hata: String(e) }, 500); }
