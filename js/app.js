@@ -295,7 +295,7 @@ function sheetCiz() {
       ${[[480,"8 saat"],[10080,"1 hafta"],[0,"Her zaman"]].map(([dk, l]) => `<button class="btn" data-sessiz="${dk}">🔕 Sessize al · ${l}</button>`).join("")}
       <button class="btn" data-sohbetsil="temizle">🧹 Sohbeti temizle</button>${c.tip==="dm"?`<button class="btn" data-sohbetsil="sil">🗑️ Sohbeti sil</button>`:""}`;
   } else if (sh.tip === "uye") { const m = uye(sh.id); baslik = m.ad;
-    ic = sh.adForm ? `<form class="form" id="fAd"><label>Yeni ad soyad<input id="yad" value="${esc(m.ad)}" maxlength="40" required autocomplete="off"></label><button class="btn pri">Kaydet</button></form><button class="btn" data-sheetx>Vazgeç</button>` : uyeIslemler(m).join("");
+    ic = sh.adForm ? `<form class="form" id="fAd" data-uid="${m.id}"><label>Yeni ad soyad<input id="yad" value="${esc(m.ad)}" maxlength="40" required autocomplete="off"></label><button class="btn pri">Kaydet</button></form><button class="btn" data-sheetx>Vazgeç</button>` : uyeIslemler(m).join("");
   } else { const ad = { duyuru: "Duyuru", etkinlik: "Etkinlik", anket: "Anket" }[sh.tip], at = { duyuru: "delduyuru", etkinlik: "deletk", anket: "anketsil" }[sh.tip];
     baslik = ad; ic = sh.onay ? `<div class="meta">${ad} herkesten silinsin mi? Geri alınamaz.</div><button class="btn pri" data-${at}="${sh.id}">🗑️ Evet, sil</button><button class="btn" data-sheetx>Vazgeç</button>`
       : `<button class="btn" data-sheetsil>🗑️ ${{ duyuru: "Duyuruyu", etkinlik: "Etkinliği", anket: "Anketi" }[sh.tip]} sil</button>`; }
@@ -756,7 +756,7 @@ document.addEventListener("click", e => {
   if ("sheetx" in d) { S.sheet = null; S.sohbetSil = null; return render(); }
   if ("sheetsil" in d) { S.sheet.onay = true; return render(); }
   if (d.adform) { S.sheet = { tip: "uye", id: d.adform, adForm: true }; render(); return $("#yad")?.focus(); }
-  if (t.closest("#sheetBox") && !("sohbetsil" in d) && !("sohbetsilonay" in d) && !("sessiz" in d)) S.sheet = null;
+  if (t.closest("#sheetBox") && !t.closest("form") && !("sohbetsil" in d) && !("sohbetsilonay" in d) && !("sessiz" in d)) S.sheet = null;
   if (d.mode) { S.loginMode = d.mode; S.err = ""; S.bilgi = ""; return render(); }
   if ((S.durum === "bekliyor" || S.durum === "hata") && "yenile" in d) return baslat();
   if (t.id === "cikis") return dene(async () => { await Bildirim.cikis(); await API.cikis(); location.reload(); });
@@ -906,7 +906,7 @@ document.addEventListener("submit", async e => {
   if (f === "fAidat") { const b = { aktif: true, tutar: +v("at"), alici: v("aal"), iban: v("aib").toUpperCase().replace(/\s+/g, " "), aciklama: v("aac") };
     if (!/^TR\d{2}[\d ]{20,30}$/.test(b.iban.replace(/\s/g, " ").trim()) || b.iban.replace(/\s/g, "").length !== 26) return toast("⚠️ IBAN TR ile başlamalı ve 26 karakter olmalı.");
     const ilk = !S.aidat.aktif; return dene(async () => { await API.aidatAyar(b); S.aidatForm = false; await yukleAidat(); render(); }, ilk ? "Aidat başlatıldı" : "Aidat bilgileri kaydedildi"); }
-  if (f === "fAd") { const ad = v("yad").replace(/\s+/g, " "), uid = S.sheet?.id; if (ad.length < 2) return toast("⚠️ Ad en az 2 harf olmalı.");
+  if (f === "fAd") { const ad = v("yad").replace(/\s+/g, " "), uid = e.target.dataset.uid; if (ad.length < 2) return toast("⚠️ Ad en az 2 harf olmalı.");
     S.sheet = null; return dene(async () => { await API.adDegistir(uid, ad); await yukleUyeler(); if (uid === S.user.id) S.user.ad = ad; render(); }, "✏️ Ad değiştirildi"); }
   if (f === "fProfil") { const ep = v("pe");
     return dene(async () => { await API.profilGuncelle({ motor: v("pm"), plaka: v("ppl").toLocaleUpperCase("tr"), tel: v("pt") }); if (ep && ep !== S.epostam) { await API.epostaKaydet(ep); S.epostam = ep.toLowerCase(); } await yukleUyeler(); render(); }, "Profil kaydedildi"); }
